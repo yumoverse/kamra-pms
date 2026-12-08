@@ -117,8 +117,8 @@ const CUSTOM_PAGES: CustomPage[] = [
     description: "The anonymous daily heartbeat to kamrapms.com, and an optional property registration.",
     keywords: "telemetry heartbeat analytics privacy anonymous usage statistics register showcase opt out do not track" },
   { id: "appearance", title: "Appearance", group: "personal", icon: Palette,
-    description: "Theme and language for this browser.",
-    keywords: "dark mode theme language arabic rtl spanish español idioma es" },
+    description: "Theme, accent colour and language. Yellow and black is here.",
+    keywords: "dark mode theme language arabic rtl spanish español idioma es accent colour color gold yellow black brand booking page" },
 ]
 
 const GROUPS: { id: string; label: string }[] = [

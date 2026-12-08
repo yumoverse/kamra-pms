@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { useOutletContext, useSearchParams } from "react-router-dom"
 import { BedDouble, Lock, LogIn, LogOut, RefreshCw, Search } from "lucide-react"
 import type { ShellContext } from "../AppShell"
-import { getRoomsBoard, type BoardRoom, type RoomsBoard } from "../lib/rooms"
+import { dormClusters, getRoomsBoard, type BoardRoom, type RoomsBoard } from "../lib/rooms"
 import { serverError } from "../lib/resource"
 import { useT, t as translate } from "../lib/i18n"
 import { cn } from "../lib/utils"
@@ -262,13 +262,10 @@ export default function Rooms() {
                 .map((f) => (
                   <section key={f} className="min-w-0">
                     <h2 className="mb-2 text-sm font-semibold text-zinc-600">{floorLabel(f)}</h2>
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2.5">
-                      {shown
-                        .filter((r) => floorOf(r) === f)
-                        .map((r) => (
-                          <RoomTile key={r.name} r={r} onOpen={() => setParam("room", r.name)} />
-                        ))}
-                    </div>
+                    <DormSections
+                      rooms={shown.filter((r) => floorOf(r) === f)}
+                      onOpen={(name) => setParam("room", name)}
+                    />
                   </section>
                 ))}
             </div>
@@ -322,6 +319,50 @@ export default function Rooms() {
             load()
           }}
         />
+      )}
+    </div>
+  )
+}
+
+const tileGrid = "grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2.5"
+
+function DormSections({ rooms, onOpen }: { rooms: BoardRoom[]; onOpen: (name: string) => void }) {
+  const { t } = useT()
+  const clusters = dormClusters(rooms)
+  if (!clusters.some((c) => c.dorm)) {
+    return (
+      <div className={tileGrid}>
+        {rooms.map((r) => (
+          <RoomTile key={r.name} r={r} onOpen={() => onOpen(r.name)} />
+        ))}
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-3">
+      {clusters.map((c) =>
+        c.dorm ? (
+          <div key={c.key} className="rounded-xl border border-zinc-200 bg-white p-2.5">
+            <p className="mb-2 text-xs font-semibold text-zinc-700">
+              {t("{name}: {occupied} of {beds} beds occupied", {
+                name: c.dorm,
+                occupied: c.rooms.filter((r) => r.occupancy_status === "Occupied").length,
+                beds: c.rooms.length,
+              })}
+            </p>
+            <div className={tileGrid}>
+              {c.rooms.map((r) => (
+                <RoomTile key={r.name} r={r} onOpen={() => onOpen(r.name)} />
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div key={c.key} className={tileGrid}>
+            {c.rooms.map((r) => (
+              <RoomTile key={r.name} r={r} onOpen={() => onOpen(r.name)} />
+            ))}
+          </div>
+        ),
       )}
     </div>
   )

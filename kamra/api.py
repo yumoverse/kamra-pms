@@ -4261,7 +4261,7 @@ def front_desk_snapshot(property: str | None = None, date: str | None = None):
 		"Room",
 		filters=room_filters,
 		fields=[
-			"name", "room_number", "room_type", "floor",
+			"name", "room_number", "room_type", "floor", "dorm_group",
 			"housekeeping_status", "occupancy_status",
 		],
 		order_by="room_number asc",
@@ -5738,7 +5738,7 @@ def room_board(property: str):
 	assert_property_access(property)
 	rooms = frappe.get_all(
 		"Room", filters={"property": property},
-		fields=["name", "room_number", "room_type", "floor",
+		fields=["name", "room_number", "room_type", "floor", "dorm_group",
 		        "housekeeping_status", "occupancy_status"],
 		order_by="room_number asc",
 	)
@@ -9248,7 +9248,8 @@ def property_locale(property: str):
 	        "fnb_tax_rate": float(pack.fnb_tax_rate(property)),
 	        "fnb_charge_words": list(_FNB_WORDS),
 	        # a dry property hides every alcohol field and label
-	        "sells_alcohol": bool(int(get_setting(property, "sells_alcohol") or 0))}
+	        "sells_alcohol": bool(int(get_setting(property, "sells_alcohol") or 0)),
+	        "brand_accent": prop.get("brand_accent") or ""}
 
 
 @frappe.whitelist(methods=["POST"])

@@ -86,10 +86,11 @@ def parse_range(start, end, prefix: str = "") -> list:
 @frappe.whitelist()
 @require_roles("Hotel Admin")
 def add_rooms(property: str, floor: str, room_type: str, start, end,
-              prefix: str = "", preview=0):
+              prefix: str = "", preview=0, dorm_group: str = ""):
 	"""Create rooms start..end on a floor (numbers that already exist are
 	skipped). preview=1 only reports what would happen. Admin > Rooms >
-	Add rooms."""
+	Add rooms. dorm_group, when set, puts the whole run in one physical
+	room: each number is still sold on its own."""
 	assert_property_access(property)
 	numbers = parse_range(start, end, prefix)
 	if frappe.db.get_value("Room Type", room_type, "property") != property:
@@ -99,9 +100,11 @@ def add_rooms(property: str, floor: str, room_type: str, start, end,
 		pluck="room_number"))
 	new = [n for n in numbers if n not in have]
 	skipped = [n for n in numbers if n in have]
+	group = (dorm_group or "").strip()[:140]
 	if not int(preview):
 		for n in new:
 			frappe.get_doc({
 				"doctype": "Room", "property": property, "room_number": n,
-				"room_type": room_type, "floor": (floor or "").strip()}).insert()
+				"room_type": room_type, "floor": (floor or "").strip(),
+				"dorm_group": group or None}).insert()
 	return {"create": new, "skipped": skipped, "created": 0 if int(preview) else len(new)}

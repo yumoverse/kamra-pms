@@ -40,6 +40,8 @@ interface Locale {
   fnb_charge_words?: string[]
   /** Off for a dry property: alcohol fields and labels are hidden. */
   sells_alcohol?: boolean
+  /** Property accent hex. Empty until the pack resolves. */
+  brand_accent?: string
 }
 
 export interface Integrations {

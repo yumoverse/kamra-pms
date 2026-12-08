@@ -19,6 +19,8 @@ export interface BoardRoom {
   room_type: string
   room_type_name: string
   floor: string | null
+  /** beds sharing one physical room; empty on a private room */
+  dorm_group?: string | null
   housekeeping_status: HkStatus
   occupancy_status: "Vacant" | "Occupied"
   stay: {
@@ -64,6 +66,38 @@ export interface RoomsBoard {
 export const getRoomsBoard = () =>
   call<RoomsBoard>("kamra.rooms.rooms_board", { property: getCurrentProperty() })
 
+/** Beds with the same dorm name are one physical room. Rooms with no dorm
+ *  stay in the order they were given, in runs between those groups. */
+export function dormClusters<T extends { name: string; dorm_group?: string | null }>(
+  rooms: T[],
+): { key: string; dorm: string | null; rooms: T[] }[] {
+  const out: { key: string; dorm: string | null; rooms: T[] }[] = []
+  let loose: T[] = []
+  const seen = new Set<string>()
+  const flush = () => {
+    if (!loose.length) return
+    out.push({ key: `loose-${loose[0].name}`, dorm: null, rooms: loose })
+    loose = []
+  }
+  for (const r of rooms) {
+    const dorm = (r.dorm_group || "").trim()
+    if (!dorm) {
+      loose.push(r)
+      continue
+    }
+    if (seen.has(dorm)) continue
+    flush()
+    seen.add(dorm)
+    out.push({
+      key: `dorm-${dorm}`,
+      dorm,
+      rooms: rooms.filter((x) => (x.dorm_group || "").trim() === dorm),
+    })
+  }
+  flush()
+  return out
+}
+
 export interface RoomDetail {
   date: string
   room: {
@@ -73,6 +107,7 @@ export interface RoomDetail {
     room_type: string
     room_type_name: string
     floor: string | null
+    dorm_group?: string | null
     housekeeping_status: HkStatus
     occupancy_status: "Vacant" | "Occupied"
     notes: string | null

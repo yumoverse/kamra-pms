@@ -11,6 +11,7 @@ import { Button } from "../components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card"
 import { cn } from "../lib/utils"
 import { sortFloors, type FloorOrder } from "../lib/floors"
+import { dormClusters } from "../lib/rooms"
 import { useT, t as translate } from "../lib/i18n"
 import { InspectionQuality, RoomStatusCases } from "../components/HkQuality"
 
@@ -23,6 +24,7 @@ interface BoardRoom {
   room_number: string
   room_type: string
   floor: string | null
+  dorm_group?: string | null
   housekeeping_status: HkStatus
   occupancy_status: "Vacant" | "Occupied"
   guest_name: string | null
@@ -276,8 +278,20 @@ export default function HousekeepingBoard() {
                     {t("Floor {f}", { f: g })}
                   </p>
                 )}
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-                  {list.map((r) => (
+                <div className="space-y-3">
+                  {dormClusters(list).map((c) => (
+                    <div key={c.key}>
+                      {c.dorm && (
+                        <p className="mb-2 text-xs font-semibold text-zinc-700">
+                          {t("{name}: {occupied} of {beds} beds occupied", {
+                            name: c.dorm,
+                            occupied: c.rooms.filter((r) => r.occupancy_status === "Occupied").length,
+                            beds: c.rooms.length,
+                          })}
+                        </p>
+                      )}
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+                        {c.rooms.map((r) => (
                     <div key={r.name} className="relative">
                       <button
                         type="button"
@@ -365,6 +379,9 @@ export default function HousekeepingBoard() {
                           )}
                         </div>
                       )}
+                    </div>
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>

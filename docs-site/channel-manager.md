@@ -10,7 +10,7 @@ those companies issue to connectivity partners).
 
 [Channex.io](https://channex.io) is API-first channel-manager
 infrastructure - self-serve signup, per-property pricing paid directly
-to them, certified with Booking.com, Agoda, Expedia, Airbnb and more.
+to them, certified with Booking.com, Agoda, Expedia, Airbnb, Hostelworld and more.
 
 1. Create a Channex account, add your property and rooms, connect your
    OTA channels in their dashboard.
@@ -90,11 +90,29 @@ to push**. They do not use the Channex outbox, **Full sync** or
 **Import mapping**. The **ARI calls per minute** and **Rate batch
 window** fields are for Channex.
 
+## Hostelworld
+
+Hostelworld is connected inside the Channex account, then that same
+Channex connection is the one Kamra uses. Ask Hostelworld to enable
+Channex for the property and enter the property ID they send you on
+the Hostelworld channel in Channex. Kamra does not keep a second
+Hostelworld login.
+
+A Hostelworld dorm sells beds. In Kamra each bed is a room (201, 202,
+203, 204) and those rooms share one **Dorm** name, so the board shows
+them as one room while each number is still sold on its own. Map that
+room type in Channex as a dorm: the price is one bed, and the
+availability Kamra sends is how many of those beds are left. A private
+room is mapped as a private room, at the full-room price.
+
+Bookings that arrive are tagged **Hostelworld**. The same name is in
+**Booked via** when a booking is keyed in from the email.
+
 ## No channel manager? Key it in from the email
 
 When an OTA booking reaches you only as an email, open **New booking**
 and set **Booked via** to the site: Booking.com, Agoda, Airbnb,
-Expedia, MakeMyTrip, Goibibo, or **Other site** for any other. Then
+Expedia, Hostelworld, MakeMyTrip, Goibibo, or **Other site** for any other. Then
 enter:
 
 - **OTA booking ref** - the reference in the email. Kamra refuses the

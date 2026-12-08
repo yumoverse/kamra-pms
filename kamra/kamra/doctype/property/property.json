@@ -506,10 +506,10 @@
   },
   {
    "default": "#0f6b54",
-   "description": "Accent hex (e.g. #0f6b54) for the booking page - buttons, links, highlights.",
+   "description": "Accent hex (e.g. #f5c400) for buttons and highlights on the booking page and the staff app. Dark theme in the account menu turns the staff background black.",
    "fieldname": "brand_accent",
    "fieldtype": "Data",
-   "label": "Booking Page Accent"
+   "label": "Accent colour"
   },
   {
    "default": "Verify & Discard",

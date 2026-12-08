@@ -463,7 +463,7 @@ export default function BookingEngine() {
                         />
                       ))}
                     </div>
-                    <p className="mt-1 text-xs text-zinc-400">{translate("Buttons, links and highlights on the guest page take this colour - pick any hex to match the hotel's branding.")}</p>
+                    <p className="mt-1 text-xs text-zinc-400">{translate("Buttons and highlights on the guest page and the staff app take this colour. Gold is the yellow. The account menu’s dark theme turns the staff background black.")}</p>
                   </div>
 
                   <div className="border-t border-zinc-100 pt-4">

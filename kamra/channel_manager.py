@@ -29,9 +29,12 @@ from kamra.channels import provider_for
 # The sites a booking can arrive from. Channel managers spell them their own
 # way ("BookingCom", "booking"); one name per site keeps reports and badges
 # together whether the booking came in by API or was keyed from the email.
-OTA_CHANNELS = ["Booking.com", "Agoda", "Airbnb", "Expedia", "MakeMyTrip",
-                "Goibibo"]
-_CHANNEL_ALIASES = {"booking": "Booking.com", "mmt": "MakeMyTrip"}
+OTA_CHANNELS = ["Booking.com", "Agoda", "Airbnb", "Expedia", "Hostelworld",
+                "MakeMyTrip", "Goibibo"]
+_CHANNEL_ALIASES = {
+	"booking": "Booking.com", "mmt": "MakeMyTrip",
+	"hw": "Hostelworld", "hostelworldcom": "Hostelworld",
+}
 
 
 def canonical_channel(name: str | None) -> str | None:

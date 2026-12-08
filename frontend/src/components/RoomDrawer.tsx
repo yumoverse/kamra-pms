@@ -166,7 +166,7 @@ export default function RoomDrawer(props: {
     ? t("Room {n}", { n: d.room.room_number })
     : t("Room {n}", { n: props.room.split("-").pop() ?? "" })
   const description = d
-    ? [d.room.room_type_name, d.room.floor ? t("Floor {f}", { f: d.room.floor }) : null]
+    ? [d.room.room_type_name, d.room.dorm_group, d.room.floor ? t("Floor {f}", { f: d.room.floor }) : null]
         .filter(Boolean)
         .join(" · ")
     : undefined
@@ -918,6 +918,7 @@ function DetailsTab({ d }: { d: RoomDetail }) {
     [t("Room type"), rt.room_type_name ?? d.room.room_type_name],
     [t("Category"), rt.room_category ? t(rt.room_category) : null],
     [t("Floor"), d.room.floor],
+    [t("Dorm"), d.room.dorm_group],
     [t("Bed"), rt.bed_type ? t(rt.bed_type) : null],
     [t("View"), rt.room_view],
     [t("Air conditioning"), rt.air_conditioning ? t(rt.air_conditioning) : null],

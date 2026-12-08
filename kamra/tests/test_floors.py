@@ -102,11 +102,13 @@ class TestFloors(AuditTestCase):
 		out = rooms.rooms_board(PROP_A)
 		self.assertEqual({r["room_number"]: r["floor"] for r in out["rooms"]},
 		                 {"B1": "10", "B2": "2"})
+		self.assertIn("dorm_group", out["rooms"][0])
 		self.assertEqual([f["name"] for f in out["floors"]], ["2", "10"])
 		self.assertEqual(set(out["floors"][0]), {"name", "sort_order"})
 		self.assertEqual([f["name"] for f in floors.floors_for(PROP_B)], [])
 		from kamra.api import room_board
 		hk = room_board(PROP_A)
+		self.assertIn("dorm_group", hk["rooms"][0])
 		self.assertEqual([f["name"] for f in hk["floors"]], ["2", "10"])
 		self.assertEqual({r["floor"] for r in hk["rooms"]}, {"10", "2"})
 		self.assertTrue(any(t["name"] == self.rt for t in hk["room_types"]))
@@ -120,6 +122,9 @@ class TestFloors(AuditTestCase):
 		done = floors.add_rooms(PROP_A, "2", self.rt, 201, 205)
 		self.assertEqual(done["created"], 4)
 		self.assertEqual(frappe.db.get_value("Room", f"{PROP_A}-201", "floor"), "2")
+		floors.add_rooms(PROP_A, "2", self.rt, 301, 304, dorm_group="4-bed")
+		self.assertEqual(frappe.db.get_value("Room", f"{PROP_A}-301", "dorm_group"), "4-bed")
+		self.assertEqual(frappe.db.get_value("Room", f"{PROP_A}-304", "dorm_group"), "4-bed")
 		self.assertEqual(floors.add_rooms(PROP_A, "2", self.rt, 201, 205)["created"], 0)
 		p = floors.add_rooms(PROP_A, "G", self.rt, 1, 2, prefix="V", preview=1)
 		self.assertEqual(p["create"], ["V1", "V2"])

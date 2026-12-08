@@ -44,7 +44,8 @@ import { subscribeRealtime } from "./lib/realtime"
 import { getTheme, setTheme } from "./lib/theme"
 import { setLang } from "./lib/dir"
 import { useOfferedLanguages, useT } from "./lib/i18n"
-import { loadLocale } from "./lib/money"
+import { loadLocale, useLocale } from "./lib/money"
+import { accentVars } from "./lib/accents"
 import { cn } from "./lib/utils"
 import { useKiosk } from "./lib/kiosk"
 import { getSiteInfo, versionLabel } from "./lib/siteInfo"
@@ -381,6 +382,7 @@ function AppSwitcher({ apps, current }: { apps: AppDef[]; current: AppDef }) {
 export default function AppShell() {
   const { user, roles, can, allowed, signOut } = useAuth()
   const { t } = useT()
+  const propertyLocale = useLocale()
   const location = useLocation()
   const navigate = useNavigate()
   const [booking, setBooking] = useState<BookingInitial | null>(null)
@@ -448,6 +450,17 @@ export default function AppShell() {
   useEffect(() => {
     loadLocale().then(() => setRefreshKey((k) => k + 1))
   }, [property])
+
+  // Accent on <html> so dialogs portaled to the body pick it up too.
+  // A bright gold is darkened inside accentVars so white button text stays readable.
+  useEffect(() => {
+    const vars = accentVars(propertyLocale.brand_accent)
+    const root = document.documentElement
+    for (const [key, value] of Object.entries(vars)) root.style.setProperty(key, String(value))
+    return () => {
+      for (const key of Object.keys(vars)) root.style.removeProperty(key)
+    }
+  }, [propertyLocale.brand_accent])
 
   function switchProperty(name: string) {
     setCurrentProperty(name)

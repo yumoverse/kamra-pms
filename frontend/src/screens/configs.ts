@@ -36,7 +36,7 @@ export const floorsConfig: ScreenConfig = {
 export const roomsConfig: ScreenConfig = {
   doctype: "Room",
   title: "Rooms",
-  description: "Physical rooms - number, type, floor and live status.",
+  description: "Physical rooms - number, type, floor and live status. A dorm name groups beds that share one room; each number is still sold on its own.",
   searchFields: ["room_number", "name"],
   filters: [
     { field: "housekeeping_status", label: "Status", options: ["Clean", "Dirty", "Inspected", "Ready", "Out of Order"] },
@@ -49,6 +49,7 @@ export const roomsConfig: ScreenConfig = {
   orderBy: "room_number asc",
   columns: [
     { field: "room_number", label: "Room" },
+    { field: "dorm_group", label: "Dorm" },
     { field: "room_type", label: "Room type" },
     { field: "floor", label: "Floor" },
     { field: "housekeeping_status", label: "Housekeeping", badge: true },
@@ -58,6 +59,7 @@ export const roomsConfig: ScreenConfig = {
     { field: "room_number", label: "Room number", type: "data", required: true },
     { field: "room_type", label: "Room type", type: "link", linkDoctype: "Room Type", required: true },
     { field: "floor", label: "Floor", type: "select", source: floorSource, allowNew: "Add a floor", hint: "Floors are set up in Admin > Floors. Pick one or add a new floor here." },
+    { field: "dorm_group", label: "Dorm", type: "data", hint: "Beds in one physical room. 201, 202, 203 and 204 with the same name are one 4-bed dorm. Each number is still sold on its own. Leave blank for a private room." },
     { field: "housekeeping_status", label: "Housekeeping status", type: "select", options: ["Clean", "Dirty", "Inspected", "Ready", "Out of Order"] },
     { field: "notes", label: "Notes", type: "data" },
     { field: "accessible", label: "Accessible room", type: "check", hint: "Allocation gives it to guests who need an accessible room." },
@@ -918,7 +920,7 @@ export const channelManagerConfig: ScreenConfig = {
   doctype: "Channel Manager Connection",
   title: "Channel Manager",
   description:
-    "Two-way OTA sync through a channel manager. Bring your own Channex.io account (self-serve, covers Booking.com / Agoda / Expedia / Airbnb); STAAH and AioSell adapters activate with their partner credentials. Map your room types under OTA Room Mappings (or import them from the connection), then every change to availability, rates and restrictions goes out on its own within a minute - and their bookings land as reservations here.",
+    "Two-way OTA sync through a channel manager. Bring your own Channex.io account (self-serve, covers Booking.com, Agoda, Expedia, Airbnb and Hostelworld). Hostelworld itself is connected in Channex, not as a second login here: map each dorm room type to one bed, because each bed is a room in Kamra. STAAH and AioSell adapters activate with their partner credentials. Map your room types under OTA Room Mappings, then availability and rates go out within a minute and their bookings land as reservations here.",
   searchFields: ["provider", "external_property_id"],
   filters: [
     { field: "provider", label: "Provider", options: ["Channex", "STAAH", "AioSell", "Custom"] },

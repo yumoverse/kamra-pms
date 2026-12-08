@@ -30,6 +30,8 @@ class BookedViaTestCase(IntegrationTestCase):
 		for raw in ("BookingCom", "booking.com", "booking", "Booking.com"):
 			self.assertEqual(canonical_channel(raw), "Booking.com")
 		self.assertEqual(canonical_channel("makemytrip"), "MakeMyTrip")
+		self.assertEqual(canonical_channel("HostelWorld"), "Hostelworld")
+		self.assertEqual(canonical_channel("hostelworld.com"), "Hostelworld")
 		self.assertEqual(canonical_channel("Cleartrip"), "Cleartrip")
 		self.assertIsNone(canonical_channel("  "))
 

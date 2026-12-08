@@ -150,6 +150,12 @@ and edit.
   type, enter the first and last number (and an optional prefix, so 1 to 4
   with prefix V gives V1 to V4), then **Preview**. Numbers that already
   exist are skipped and listed. **Create** adds the rest.
+- **Dorm** groups beds that share one physical room. Leave it blank on a
+  private room. For a 4-bed dorm, create 201 to 204 and give them one
+  dorm name (on **Add rooms**, or on each room). Each number is still
+  sold on its own. The Room Board and the Housekeeping Board draw a box
+  around the group and show how many of those beds are occupied. Two
+  dorms need two names, even when they are the same size.
 
 The room type's old **Category** is now called **Unit kind** (Villa,
 Private or Shared). Nothing else about it changed.

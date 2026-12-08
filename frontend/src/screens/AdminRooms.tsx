@@ -21,7 +21,7 @@ export function AddRooms({ onClose, onDone }: { onClose: () => void; onDone: () 
   const { t } = useT()
   const [floors, setFloors] = useState<string[]>([])
   const [types, setTypes] = useState<Opt[]>([])
-  const [f, setF] = useState({ floor: "", start: "", end: "", prefix: "", room_type: "" })
+  const [f, setF] = useState({ floor: "", start: "", end: "", prefix: "", room_type: "", dorm_group: "" })
   const [plan, setPlan] = useState<Plan | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -98,6 +98,15 @@ export function AddRooms({ onClose, onDone }: { onClose: () => void; onDone: () 
             <input type="number" className={inputCls} value={f.end} onChange={(e) => set("end", e.target.value)} />
           </label>
         </div>
+        <label className="text-sm">
+          <span className="mb-1 block text-zinc-600">{t("Dorm (optional)")}</span>
+          <input className={inputCls} value={f.dorm_group}
+            placeholder={t("4-bed")}
+            onChange={(e) => set("dorm_group", e.target.value)} />
+          <span className="mt-1 block text-xs text-zinc-400">
+            {t("Same name on this whole run. 201 to 204 become one dorm; each number is still sold on its own.")}
+          </span>
+        </label>
         {plan && (
           <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm">
             <p className="font-medium">{t("Will create {n}", { n: plan.create.length })}</p>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import { call } from "../../lib/api"
+import { call, getCurrentProperty } from "../../lib/api"
+import { PRESETS, accentHex } from "../../lib/accents"
 import { useAuth } from "../../lib/auth"
 import {
   createResource,
@@ -15,7 +16,7 @@ import { probeSocket } from "../../lib/realtime"
 import { Button } from "../../components/ui/button"
 import ImageField from "../../components/ImageField"
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card"
-import { cur, moneyLocale, useLocale } from "../../lib/money"
+import { cur, loadLocale, moneyLocale, useLocale } from "../../lib/money"
 
 
 /** Self-contained cards the settings hub (./SettingsHub) places on its
@@ -861,20 +862,74 @@ export function AgentAccessCard() {
 
 export function AppearanceCard() {
   const { t } = useT()
+  const loc = useLocale()
   const langs = useOfferedLanguages()
   const [theme, setThemeState] = useState<Theme>(getTheme())
   const [lang, setLangState] = useState<Lang>(getLang())
+  const [accent, setAccent] = useState(loc.brand_accent || "")
+  const [accentErr, setAccentErr] = useState<string | null>(null)
   const selectCls =
     "rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
+  useEffect(() => {
+    setAccent(loc.brand_accent || "")
+  }, [loc.brand_accent])
+
+  async function saveAccent(hex: string, alsoDark = false) {
+    setAccent(hex)
+    setAccentErr(null)
+    if (alsoDark) {
+      setTheme("dark")
+      setThemeState("dark")
+    }
+    try {
+      await updateResource("Property", getCurrentProperty(), { brand_accent: hex })
+      await loadLocale()
+    } catch (e) {
+      setAccentErr(serverError(e))
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
         <div>
           <CardTitle>{t("Appearance")}</CardTitle>
-          <p className="mt-0.5 text-xs text-zinc-400">{t("applies to this browser only")}</p>
+          <p className="mt-0.5 text-xs text-zinc-400">{t("Theme and language stay on this browser. The accent colour is saved on the property.")}</p>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="w-24 text-sm font-medium text-zinc-600">{t("Accent")}</span>
+          <button
+            type="button"
+            className="rounded-lg bg-zinc-950 px-3 py-1.5 text-sm font-medium text-[#f5c400] hover:bg-black"
+            onClick={() => saveAccent("#f5c400", true)}
+          >
+            {t("Yellow and black")}
+          </button>
+          <input
+            type="color"
+            aria-label={t("Accent colour")}
+            className="size-9 cursor-pointer rounded-lg border border-zinc-300 bg-white p-0.5"
+            value={accentHex(accent)}
+            onChange={(e) => saveAccent(e.target.value)}
+          />
+          {PRESETS.map((p) => (
+            <button
+              key={p.name}
+              type="button"
+              title={t(p.name)}
+              aria-label={t(p.name)}
+              className={
+                "size-6 rounded-full border-2 " +
+                (accentHex(accent).toLowerCase() === p.hex ? "border-zinc-800" : "border-white shadow")
+              }
+              style={{ background: p.hex }}
+              onClick={() => saveAccent(p.hex)}
+            />
+          ))}
+        </div>
+        {accentErr && <p className="text-sm text-rose-700">{accentErr}</p>}
         <label className="flex flex-wrap items-center gap-3">
           <span className="w-24 text-sm font-medium text-zinc-600">{t("Theme")}</span>
           <select

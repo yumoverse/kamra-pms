@@ -13,6 +13,7 @@
   "room_type",
   "column_break_a",
   "floor",
+  "dorm_group",
   "housekeeping_status",
   "occupancy_status",
   "notes",
@@ -53,6 +54,13 @@
    "fieldname": "floor",
    "fieldtype": "Data",
    "label": "Floor"
+  },
+  {
+   "description": "Beds that share one physical room. Give 201, 202, 203 and 204 the same name. Each number is still sold on its own. Leave blank for a private room.",
+   "fieldname": "dorm_group",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Dorm"
   },
   {
    "default": "Clean",

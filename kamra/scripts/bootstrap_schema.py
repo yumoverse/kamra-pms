@@ -128,6 +128,8 @@ def execute():
         f("room_type", "Link", options="Room Type", reqd=1, in_list_view=1),
         f("column_break_a", "Column Break"),
         f("floor", "Data"),
+        f("dorm_group", "Data", label="Dorm", in_list_view=1,
+          description="Beds that share one physical room. Each number is still sold on its own."),
         f("housekeeping_status", "Select", in_list_view=1, in_standard_filter=1,
           options="Clean\nDirty\nInspected\nOut of Order", default="Clean"),
         f("occupancy_status", "Select", in_list_view=1, read_only=1,
