@@ -32,7 +32,6 @@ import { Button } from "../components/ui/button"
 import { Sheet } from "../components/ui/sheet"
 import { cur, locale, moneyLocale, adoptUiLocale } from "../lib/money"
 import { formatPhoneDisplay, formatPhoneTel } from "../lib/phone"
-import { petChargeBasis } from "../lib/pets"
 import { useT, t as translate } from "../lib/i18n"
 import { adoptGuestLanguage } from "../lib/dir"
 import { LanguageSwitcher } from "../components/LanguageSwitcher"
@@ -992,7 +991,7 @@ export default function PublicBooking() {
                 document.getElementById("stay-results")?.scrollIntoView({ behavior: "smooth", block: "start" })
               }}
             >
-              <div className={`grid grid-cols-2 gap-3 ${p.pets_allowed ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <label className="block">
                   <span className="mb-1 block text-xs font-medium text-zinc-500">{t("Check-in")}</span>
                   <input
@@ -1058,23 +1057,6 @@ export default function PublicBooking() {
                     <span className="mt-1 block text-xs text-zinc-500">{t("Up to {n} children", { n: maxChildren })}</span>
                   )}
                 </label>
-                {!!p.pets_allowed && (
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-medium text-zinc-500">{t("Pets")}</span>
-                    <input
-                      type="number"
-                      min={0}
-                      className={inputCls}
-                      value={search.pets}
-                      onChange={(e) => setSearch({ ...search, pets: Math.max(0, Number(e.target.value) || 0) })}
-                    />
-                    {(p.pet_charge || 0) > 0 && (
-                      <span className="mt-1 block text-xs text-zinc-500">
-                        {money(p.pet_charge || 0)} {petChargeBasis(p.pet_charge_basis, t)}
-                      </span>
-                    )}
-                  </label>
-                )}
               </div>
               <div className="mt-3">
                 <ChildAges ages={childAges} onChange={setChildAges} selectCls={inputCls} />
@@ -1496,13 +1478,6 @@ export default function PublicBooking() {
                                   {t("Includes {amount} cleaning fee", { amount: money(r.quote?.cleaning_fee || 0) })}
                                 </p>
                               )}
-                              {(r.quote?.pet_charge || 0) > 0 && (
-                                <p className="mt-1 text-xs text-zinc-500">
-                                  {tn(search.pets, "Includes {amount} for {n} pet", "Includes {amount} for {n} pets", {
-                                    amount: money(r.quote?.pet_charge || 0),
-                                  })}
-                                </p>
-                              )}
                               {agesMissing && (
                                 <p className="mt-2 text-xs text-amber-700">{t("Choose each child's age; this determines the price.")}</p>
                               )}
@@ -1561,15 +1536,8 @@ export default function PublicBooking() {
                             : ""}
                         </dd>
                       </div>
-                      {!!p.pets_allowed && (p.pet_charge || 0) > 0 && (
-                        <div className="flex justify-between gap-4 py-3">
-                          <dt className="text-zinc-500">{t("Pet charge")}</dt>
-                          <dd className="font-medium text-zinc-800">{money(p.pet_charge || 0)} {petChargeBasis(p.pet_charge_basis, t)}</dd>
-                        </div>
-                      )}
                       {([
                         [t("House Rules"), p.house_rules],
-                        [t("Pets Policy"), p.pets_policy],
                         [t("Children & Extra Beds"), p.children_policy],
                         [t("Extra Bed Policy"), p.extra_bed_policy],
                       ] as const).filter(([, v]) => v).map(([label, v]) => (
@@ -1654,9 +1622,6 @@ export default function PublicBooking() {
 
             <div className="mt-12 flex flex-col items-center gap-3">
               <LanguageSwitcher className="md:hidden" />
-              <p className="text-center text-xs text-zinc-400">
-                {t("Powered by Kamra - the open-source, agent-ready hotel PMS")}
-              </p>
             </div>
           </div>
 

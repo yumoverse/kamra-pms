@@ -37,6 +37,9 @@ interface Locale {
   /** The rate the server puts on any food & beverage charge, whatever the
    *  caller picked, and the words that make a charge F&B. */
   fnb_tax_rate?: number
+  /** Displayed prices already contain tax. A charge typed on the folio is
+   *  what the guest pays; tax is taken out of that number. */
+  rates_include_tax?: boolean
   fnb_charge_words?: string[]
   /** Off for a dry property: alcohol fields and labels are hidden. */
   sells_alcohol?: boolean

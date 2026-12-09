@@ -11,6 +11,7 @@ import { adoptUiLocale } from "../lib/money"
 import { useT, t as translate } from "../lib/i18n"
 import { adoptGuestLanguage } from "../lib/dir"
 import { LanguageSwitcher } from "../components/LanguageSwitcher"
+import NationalityField from "../components/NationalityField"
 
 
 /** Downscale a picked/captured photo so the upload stays small (max edge
@@ -334,8 +335,8 @@ export default function PublicCheckin() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-sm font-medium text-zinc-600">{t("Nationality")}</span>
-                <input className={inputCls} value={form.nationality}
-                  onChange={(e) => setForm({ ...form, nationality: e.target.value })} />
+                <NationalityField className={inputCls} value={form.nationality}
+                  onChange={(nationality) => setForm({ ...form, nationality })} />
               </label>
             </div>
             <label className="block">

@@ -28,7 +28,7 @@ import {
 } from "lucide-react"
 import { call, getCurrentProperty } from "../lib/api"
 import { useAuth } from "../lib/auth"
-import { itemVisible, visibleApps, type AppNavItem } from "../lib/apps"
+import { isHiddenModule, isHiddenPath, itemVisible, visibleApps, type AppNavItem } from "../lib/apps"
 import type { Can } from "../lib/can"
 import { FEATURES } from "../lib/searchIndex"
 import { cn } from "../lib/utils"
@@ -148,6 +148,7 @@ export function CommandPalette() {
       .then((sc) => {
         const out: typeof settingsIdx = []
         for (const m of sc.modules ?? []) {
+          if (isHiddenModule(m.id)) continue
           out.push({ id: `set:${m.id}`, label: m.title, where: "Settings", to: `/settings/${m.id}`, words: `${m.title} ${m.description ?? ""} settings` })
           for (const sec of m.sections) {
             for (const st of sec.settings) {
@@ -259,7 +260,7 @@ export function CommandPalette() {
   const reachable = useMemo(() => new Set(navItems.map((n) => n.item.to).filter(Boolean)), [navItems])
   const featureResults = useMemo<Result[]>(() => {
     if (!q.trim()) return []
-    return FEATURES.filter((f) => reachable.has(f.to) || f.to === "/")
+    return FEATURES.filter((f) => !isHiddenPath(f.to) && (reachable.has(f.to) || f.to === "/"))
       .map((f) => ({ f, score: rank(`${t(f.label)} ${f.label} ${f.where} ${f.keywords.join(" ")}`, q) }))
       .filter((r) => r.score !== null)
       .sort((a, b) => (a.score ?? 0) - (b.score ?? 0))

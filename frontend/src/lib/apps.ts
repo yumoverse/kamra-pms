@@ -41,7 +41,6 @@ import {
   Settings as SettingsIcon,
   Shirt,
   Smartphone,
-  Sparkles,
   Store,
   Tags,
   Ticket,
@@ -134,8 +133,6 @@ export const APPS: AppDef[] = [
     roles: ["Front Desk", "Night Auditor", "Hotel Admin", "System Manager", "Administrator"],
     items: [
       { to: "/", label: "Today", icon: Home },
-      { to: "/assistant", label: "Kamra Agent", icon: Sparkles, featured: true,
-        keywords: ["AI", "Assistant", "Copilot", "Ask"] },
       { to: "/in-house", label: "In House", icon: BedDouble,
         keywords: ["Arrivals", "Departures", "In-house guests", "Who is in", "Due out"] },
       { to: "/reservations", label: "Reservations", icon: ClipboardList },
@@ -166,7 +163,7 @@ export const APPS: AppDef[] = [
     name: "Housekeeping",
     icon: ClipboardCheck,
     tint: APP_TILE,
-    description: "Room status board, tasks, lost & found, and the phone app.",
+    description: "Room status board, tasks, and lost & found.",
     roles: [
       "Housekeeping", "Housekeeping Supervisor", "Front Desk", "Hotel Admin",
       "System Manager", "Administrator",
@@ -478,6 +475,61 @@ export function appForPath(pathname: string, among: AppDef[] = APPS, keep?: stri
   return best?.app ?? APPS[0]
 }
 
+/** Staff-desk features hidden on this deployment. Clear a set to show them again. */
+export const HIDDEN_APP_IDS = new Set(["fnb", "events"])
+
+const HIDDEN_NAV_TARGETS = new Set([
+  "/crs",
+  "/recreation",
+  "/groups",
+  "/whatsapp",
+  "/kamra/hk",
+])
+
+/** Route prefixes that bounce home, including screens that have no sidebar entry. */
+const HIDDEN_ROUTE_PREFIXES = [
+  "/crs",
+  "/recreation",
+  "/groups",
+  "/group-quote",
+  "/whatsapp",
+  "/trip",
+  "/pos",
+  "/kitchen",
+  "/menu",
+  "/ingredients",
+  "/inventory",
+  "/outlets",
+  "/printers",
+  "/banquet",
+  "/events",
+  "/venues",
+  "/venue-calendar",
+  "/hk",
+  "/settings/fnb",
+  "/settings/events",
+]
+
+export function isHiddenModule(id: string): boolean {
+  return HIDDEN_APP_IDS.has(id)
+}
+
+/** True when this staff route should not open (typed URL, bookmark, or a leftover link). */
+export function isHiddenPath(pathname: string): boolean {
+  const path = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname
+  if (HIDDEN_NAV_TARGETS.has(path)) return true
+  return HIDDEN_ROUTE_PREFIXES.some(
+    (p) => path === p || path.startsWith(`${p}/`) || path.startsWith(`${p}-`),
+  )
+}
+
+function presentApp(app: AppDef): AppDef {
+  const items = app.items.filter(
+    (i) => !HIDDEN_NAV_TARGETS.has(i.to ?? "") && !HIDDEN_NAV_TARGETS.has(i.href ?? ""),
+  )
+  return items.length === app.items.length ? app : { ...app, items }
+}
+
 /** The apps this user can reach: their roles must allow it AND the
  *  property must actually run it. Roles alone were never enough - Front
  *  Desk unlocks both F&B and Banquets, so a serviced-apartment operator
@@ -485,9 +537,10 @@ export function appForPath(pathname: string, among: AppDef[] = APPS, keep?: stri
 export function visibleApps(roles: string[], modules?: string[], can: Can = null): AppDef[] {
   return APPS.filter(
     (a) =>
+      !HIDDEN_APP_IDS.has(a.id) &&
       hasPerm(can, roles, "Property", appPerm(a.id), a.roles) &&
       (!modules?.length || modules.includes(a.id)),
-  )
+  ).map(presentApp)
 }
 
 /** The Property permission type that opens an app: app_front_desk, ... */

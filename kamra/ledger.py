@@ -34,7 +34,7 @@ CHARGE_TYPE_TO_CODE = {
 	"Cleaning Fee": ("1300", "Cleaning Fee", "Rooms", "Cleaning Fee"),
 	# extra beds in a let room - room revenue, so it lands in the Rooms group
 	"Extra Guests": ("1320", "Extra Guests", "Rooms", "Extra Guests"),
-	"Pet Charge": ("1330", "Pet Charge", "Rooms", "Pet Charge"),
+	"Tours": ("1330", "Tours", "Other", "Tours"),
 	# collected for the municipality / city - a levy, not hotel revenue
 	"Room Levy": ("1310", "Room Levy", "Levies", "Room Levy"),
 	# a later rate change or correction on a night already charged: room
@@ -471,14 +471,26 @@ def folio_reconciliation(property: str, limit: int = 20) -> dict:
 		       COALESCE(f.balance, 0) AS balance,
 		       COALESCE(e.net, 0) AS ledger
 		FROM `tabFolio` f
+		LEFT JOIN `tabProperty` pr ON pr.name = f.property
 		LEFT JOIN (
 			SELECT folio, SUM(debit - credit) AS net
 			FROM `tabFolio Ledger Entry`
 			WHERE property = %(p)s AND ledger IN ('Guest', 'Deposit')
 			GROUP BY folio
 		) e ON e.folio = f.name
+		LEFT JOIN (
+			SELECT parent AS folio, COALESCE(SUM(amount), 0) AS deposit_held
+			FROM `tabFolio Payment`
+			WHERE payment_kind = 'Security Deposit' AND amount > 0
+			GROUP BY parent
+		) sd ON sd.folio = f.name
 		WHERE f.property = %(p)s
-		  AND ABS(COALESCE(f.balance, 0) - COALESCE(e.net, 0)) >= 0.02
+		  AND ABS(
+		        COALESCE(f.balance, 0)
+		        - CASE WHEN COALESCE(pr.deposit_offsets_balance, 1) = 0
+		               THEN COALESCE(sd.deposit_held, 0) ELSE 0 END
+		        - COALESCE(e.net, 0)
+		      ) >= 0.02
 		ORDER BY f.creation DESC
 		""", {"p": property}, as_dict=True)
 	ledger_net = float(frappe.db.sql(

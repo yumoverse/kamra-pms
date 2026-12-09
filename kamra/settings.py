@@ -126,6 +126,10 @@ MODULES: tuple[Module, ...] = (
 			Section("deposits", "Deposits", "", (
 				S("deposit_pct", "Deposit expected at booking", "number", 0, P, min=0, max=100, unit="%"),
 				S("security_deposit_amount", "Security deposit", "number", 0, P, min=0),
+				S("deposit_offsets_balance", "Security deposit reduces the folio balance", "check", 1, P,
+				  hint="On: a deposit collected on the folio counts like a payment toward "
+				       "the bill (default). Off: the bill balance is room and extras only; "
+				       "the deposit stays a separate hold refunded at check-out."),
 			)),
 			Section("rate_changes", "Rate changes in house",
 			        "Nights already charged to the folio are never re-priced in place.", (
@@ -439,15 +443,9 @@ MODULES: tuple[Module, ...] = (
 				       "bookings already made keep their rates."),
 				S("cleaning_fee", "Cleaning fee per stay", "number", 0, P, min=0),
 				S("cleaning_fee_taxable", "Cleaning fee is taxable", "check", 1, P),
-				S("pets_allowed", "Pets allowed", "check", 0, P,
-				  hint="Shows a Pets count on the booking pages and the desk booking form."),
 				S("sells_alcohol", "Sells alcohol", "check", 1,
 				  hint="Off for a dry property: every alcohol field, tick box and label is hidden, in "
 				       "every language. Nothing posted before changes."),
-				S("pet_charge", "Pet charge", "number", 0, P, min=0,
-				  hint="Per pet, taxed at the room's rate. 0 lets pets stay free."),
-				S("pet_charge_basis", "Pet charge applies", "select", "Per stay", P,
-				  options=("Per stay", "Per night")),
 			)),
 			Section("corporate", "Corporate billing",
 			        "Who pays what on a credit company's stay when that company has no billing rules of its own. "

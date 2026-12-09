@@ -25,7 +25,7 @@ RESPONSE_KEYS: dict[str, tuple[str, ...]] = {
 	"api.property_locale": (
 		"currency", "currency_symbol", "locale", "tax_label", "tax_id_label",
 		"tax_rates", "payment_modes", "integrations", "fnb_tax_rate",
-		"sells_alcohol",
+		"sells_alcohol", "rates_include_tax",
 	),
 	"cashier.list_sessions": ("sessions", "business_date"),
 	"cashier.session_report": (

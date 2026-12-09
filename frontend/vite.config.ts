@@ -33,6 +33,16 @@ export default defineConfig(({ command }) => ({
         target: process.env.KAMRA_API_TARGET || "http://localhost:8000",
         headers: { Host: "kamra.localhost" },
       },
+      // Frappe file URLs (/files/..., /private/files/...) must hit the bench;
+      // on :5173 alone they 404 and co-brand / property logos look blank.
+      "/files": {
+        target: process.env.KAMRA_API_TARGET || "http://localhost:8000",
+        headers: { Host: "kamra.localhost" },
+      },
+      "/private": {
+        target: process.env.KAMRA_API_TARGET || "http://localhost:8000",
+        headers: { Host: "kamra.localhost" },
+      },
     },
   },
 }))

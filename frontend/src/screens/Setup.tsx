@@ -3,6 +3,7 @@ import { Check, Plus, Trash2, Zap, ListChecks } from "lucide-react"
 import { InfoTip } from "../components/InfoTip"
 import { toFullPath } from "../lib/routing"
 import { call, setCurrentProperty } from "../lib/api"
+import { isHiddenModule } from "../lib/apps"
 import { serverError } from "../lib/resource"
 import { Badge } from "../components/ui/badge"
 import { Button } from "../components/ui/button"
@@ -65,7 +66,7 @@ const STR_LISTING_DEFAULT: RoomTypeRow = {
 const MODULE_CHOICES: { id: string; label: string; blurb: string; info: string; doc: string; locked?: boolean; hotelOnly?: boolean }[] = [
   { id: "front-desk", label: "Front desk and reservations", blurb: "Bookings, check-in and out, folios, the tape chart.", info: "The core of Kamra: taking bookings, checking guests in and out, billing. Always on.", doc: "front-desk", locked: true },
   { id: "booking-engine", label: "Online booking page", blurb: "A simple page guests book and pay on, no other system needed.", info: "A public /book page for your property. Good for direct bookings and small places. You can run it on its own or alongside a channel manager.", doc: "booking-engine" },
-  { id: "housekeeping", label: "Housekeeping", blurb: "Room status, cleaning tasks, a phone app for attendants.", info: "Assigns and tracks room cleaning, inspections and lost and found.", doc: "housekeeping" },
+  { id: "housekeeping", label: "Housekeeping", blurb: "Room status, cleaning tasks, inspections and lost and found.", info: "Assigns and tracks room cleaning, inspections and lost and found.", doc: "housekeeping" },
   { id: "operations", label: "Guest requests", blurb: "Tickets with deadlines (SLA) and who solved what.", info: "Guest requests become tickets with a promised time. You see who has each and who solved it.", doc: "operations", hotelOnly: true },
   { id: "fnb", label: "Restaurant and POS", blurb: "Outlets, menus, orders, kitchen tickets, bills.", info: "Run one or more restaurants, bars or room service from Kamra, with kitchen tickets and bills. Turning this on adds a step for outlets, stations and tills.", doc: "fnb", hotelOnly: true },
   { id: "events", label: "Banquets and events", blurb: "Halls, function quotes, menus and event orders.", info: "For properties that host weddings, conferences or parties.", doc: "banquets", hotelOnly: true },
@@ -916,7 +917,7 @@ export default function Setup() {
               <p className="text-sm text-zinc-500">
                 {t("Switch on what you need. You can change this any time in Settings.")}
               </p>
-              {MODULE_CHOICES.filter((m) => !(isStr && m.hotelOnly)).map((m) => {
+              {MODULE_CHOICES.filter((m) => !(isStr && m.hotelOnly) && !isHiddenModule(m.id)).map((m) => {
                 const on = m.locked || modules.includes(m.id)
                 return (
                   <label

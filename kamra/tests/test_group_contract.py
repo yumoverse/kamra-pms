@@ -54,18 +54,17 @@ class GroupContractTestCase(IntegrationTestCase):
 		          over_capacity_charge=float(extra.get("over_capacity_charge") or 0))
 		return res, q
 
-	def test_a_group_rate_keeps_the_levy_the_pet_and_the_extra_guest(self):
+	def test_a_group_rate_keeps_the_levy_and_the_extra_guest(self):
 		frappe.db.set_value("Property", self.property, {
-			"pets_allowed": 1, "pet_charge": 300, "pet_charge_basis": "Per stay",
 			"room_levy_percent": 2, "room_levy_taxable": 0})
 		frappe.clear_document_cache("Property", self.property)
 		frappe.db.set_value("Room Type", self.room_type, "max_extra_beds", 1)
 		frappe.clear_document_cache("Room Type", self.room_type)
-		res, q = self._booked_total(pets=1, over_capacity_guests=1, over_capacity_charge=200,
+		res, q = self._booked_total(over_capacity_guests=1, over_capacity_charge=200,
 		                            over_capacity_reason="Agreed with the organiser")
 		self.assertEqual(round(res.amount_after_tax, 2), round(q["amount_after_tax"], 2))
 		self.assertGreater(q["room_levy"], 0)
-		self.assertGreater(q["pet_charge"], 0)
+		self.assertEqual(q["pet_charge"], 0)
 		self.assertGreater(res.amount_after_tax, 1600)
 
 	def test_a_group_rate_on_tax_inclusive_prices_adds_no_tax_on_top(self):

@@ -20,17 +20,18 @@ import { pickDefaultRoomType } from "../lib/bookingDefaults"
 import { Button } from "./ui/button"
 import { cur, moneyLocale, useLocale } from "../lib/money"
 import { isPhoneComplete } from "../lib/phone"
+import { isHiddenPath } from "../lib/apps"
 import { nightsBetween, parseDate, shiftDate } from "../lib/stay"
 import { typedNights, type NightPrice } from "../lib/nightPrices"
 import PhoneInput from "./PhoneInput"
 import { clampGuests, sleeps } from "../lib/occupancy"
 import { useT, t as translate, useUILanguage } from "../lib/i18n"
-import { petChargeBasis } from "../lib/pets"
 import { useCashierAuth } from "../lib/cashierAuth"
 import DepositPanel, { type DepositState } from "./DepositPanel"
 import CheckInDialog from "./CheckInDialog"
 import TillCard, { useTill } from "./TillCard"
 import { CardNetworkPicker } from "./CardNetworkPicker"
+import NationalityField from "./NationalityField"
 import { cardProblem, isCard } from "../lib/cardNetwork"
 
 /** Reservation.market_segment options (same list as the doctype). */
@@ -1370,10 +1371,10 @@ export function BookingDialog(props: {
                       )}
                     </Field>
                     <Field label={t("Nationality")}>
-                      <input
+                      <NationalityField
                         className={inputCls}
                         value={walk.nationality}
-                        onChange={(e) => setW("nationality", e.target.value)}
+                        onChange={(nationality) => setW("nationality", nationality)}
                       />
                     </Field>
                   </div>
@@ -1646,29 +1647,6 @@ export function BookingDialog(props: {
                     </p>
                   </div>
                 )}
-
-                {options?.property.pets_allowed ? (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <Field label={t("Pets")}>
-                      <input
-                        type="number"
-                        min={0}
-                        className={inputCls}
-                        value={form.pets}
-                        onChange={(e) =>
-                          set("pets", Math.max(0, Number(e.target.value)))
-                        }
-                      />
-                    </Field>
-                    {options.property.pet_charge > 0 && (
-                      <p className="col-span-1 self-end pb-2 text-xs text-zinc-500 sm:col-span-3">
-                        {cur()}
-                        {inr(options.property.pet_charge)}{" "}
-                        {t(petChargeBasis(options.property.pet_charge_basis))}
-                      </p>
-                    )}
-                  </div>
-                ) : null}
 
                 {selectedRt && extraBeds > 0 && (
                   <div
@@ -2031,7 +2009,7 @@ export function BookingDialog(props: {
                   <Plus className="size-4" aria-hidden />
                   {t("Add another room")}
                 </button>}
-                {!dayUse && !walkIn && (
+                {!dayUse && !walkIn && !isHiddenPath("/groups") && (
                   <button
                     type="button"
                     className="ml-3 text-sm font-medium text-brand-700 hover:underline"
@@ -2462,17 +2440,6 @@ export function BookingDialog(props: {
                         <span className="tabular-nums">
                           {cur()}
                           {inr(quote.meal_total)}
-                        </span>
-                      </div>
-                    )}
-                    {(quote.pet_charge || 0) > 0 && (
-                      <div className="flex justify-between text-zinc-600">
-                        <span>
-                          {t("Pets")} × {form.pets}
-                        </span>
-                        <span className="tabular-nums">
-                          {cur()}
-                          {inr(quote.pet_charge || 0)}
                         </span>
                       </div>
                     )}

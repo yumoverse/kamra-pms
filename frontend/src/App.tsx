@@ -25,7 +25,6 @@ const PublicListing = lazy(() => import("./screens/PublicListing"))
 const PublicCheckin = lazy(() => import("./screens/PublicCheckin"))
 const FolioView = lazy(() => import("./screens/FolioView"))
 const GuestJourney = lazy(() => import("./screens/GuestJourney"))
-const HkApp = lazy(() => import("./screens/HkApp"))
 const Guests = lazy(() => import("./screens/Guests"))
 const RegistrationCard = lazy(() => import("./screens/RegistrationCard"))
 const GroupQuotation = lazy(() => import("./screens/GroupQuotation"))
@@ -202,8 +201,8 @@ export default function App() {
         />
         {/* pre-arrival self check-in, tokenized per reservation */}
         <Route path="checkin/:token" element={<PublicCheckin />} />
-        {/* housekeeping phone app - share the /hk URL with the HK team */}
-        <Route path="hk" element={<HkApp />} />
+        {/* phone app is hidden on this deployment */}
+        <Route path="hk" element={<Navigate to="/" replace />} />
         {/* dedicated login route so signing out changes the URL */}
         <Route path="login" element={<LoginPage />} />
         {/* password reset email lands on /update-password?key=… (redirected

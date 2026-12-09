@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/button"
 import { Card } from "../../components/ui/card"
 import { Sheet } from "../../components/ui/sheet"
 import { myProperties, type PropertyRow } from "../../lib/api"
-import { APPS } from "../../lib/apps"
+import { APPS, isHiddenModule } from "../../lib/apps"
 import { useT, t as translate, uiDateLocale } from "../../lib/i18n"
 import { serverError } from "../../lib/resource"
 import { cn } from "../../lib/utils"
@@ -487,7 +487,7 @@ export function ModulesPage({
             <Badge tone="zinc">{t("Always on")}</Badge>
           </div>
         ))}
-        {modules.filter((m) => m.toggle).map((m) => (
+        {modules.filter((m) => m.toggle && !isHiddenModule(m.id)).map((m) => (
           <div key={m.id} className="flex items-center gap-4 px-5 py-4">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-zinc-800">{t(m.title)}</p>

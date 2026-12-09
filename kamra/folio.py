@@ -9,7 +9,7 @@ import json
 from decimal import Decimal
 
 import frappe
-from frappe.utils import add_days, getdate, now_datetime, nowdate
+from frappe.utils import add_days, flt, getdate, now_datetime, nowdate
 
 FNB_GST = 5.0  # F&B / meal-plan GST rate (India default; kept for imports)
 
@@ -38,6 +38,27 @@ def _fnb_gst(property):
 	return pack_for(property).fnb_tax_rate(property)
 
 
+def deposit_offsets_balance(property: str | None) -> bool:
+	"""Does a security deposit on the folio reduce its balance field?
+	Off: balance is the bill only; the deposit is a separate hold."""
+	from kamra.settings import get_setting
+	return bool(get_setting(property, "deposit_offsets_balance", 1))
+
+
+def folio_deposit_held(folio) -> float:
+	"""Security deposits still sitting on the folio as positive payments."""
+	return float(sum(
+		flt(p.amount) for p in (folio.payments or [])
+		if (p.payment_kind or "Payment") == "Security Deposit" and flt(p.amount) > 0))
+
+
+def folio_paid_on_bill(folio) -> float:
+	"""Payments that settle the bill (everything except security deposits)."""
+	return float(sum(
+		flt(p.amount) for p in (folio.payments or [])
+		if (p.payment_kind or "Payment") != "Security Deposit"))
+
+
 def _recalculate(folio):
 	charges = tax = Decimal(0)
 	for c in folio.charges:
@@ -47,12 +68,20 @@ def _recalculate(folio):
 		c.total = float(amount + amount * rate / 100)
 		charges += amount
 		tax += amount * rate / 100
-	paid = sum(Decimal(str(p.amount or 0)) for p in folio.payments)
+	paid_all = Decimal(0)
+	paid_bill = Decimal(0)
+	for p in folio.payments or []:
+		amount = Decimal(str(p.amount or 0))
+		paid_all += amount
+		if (p.payment_kind or "Payment") != "Security Deposit":
+			paid_bill += amount
+	total = charges + tax
 	folio.charges_total = float(charges)
 	folio.tax_total = float(tax)
-	folio.grand_total = float(charges + tax)
-	folio.payments_total = float(paid)
-	folio.balance = float(charges + tax - paid)
+	folio.grand_total = float(total)
+	folio.payments_total = float(paid_all)
+	offsets = deposit_offsets_balance(folio.property)
+	folio.balance = float(total - (paid_all if offsets else paid_bill))
 
 
 def open_folio(reservation) -> str:
@@ -62,7 +91,6 @@ def open_folio(reservation) -> str:
 	)
 	if existing:
 		_post_addons(reservation, existing)
-		_post_pet_charge(reservation, existing)
 		return existing
 	folio = frappe.get_doc({
 		"doctype": "Folio",
@@ -92,7 +120,6 @@ def open_folio(reservation) -> str:
 		return folio.name
 	_post_addons(reservation, folio.name)
 	_post_cleaning_fee(reservation, folio.name)
-	_post_pet_charge(reservation, folio.name)
 	return folio.name
 
 
@@ -103,25 +130,6 @@ def _post_cleaning_fee(reservation, folio_name: str):
 	)
 	_post_stay_fee(reservation, folio_name, "cleaning_fee", "Cleaning Fee",
 	               "Cleaning fee", fallback)
-
-
-def _post_pet_charge(reservation, folio_name: str):
-	"""Post the pet charge once per stay, at what the guest was quoted."""
-	pets = int(reservation.get("pets") or 0)
-	if pets <= 0:
-		return
-	from frappe.utils import date_diff
-
-	from kamra.pricing import pet_charge_amount
-	prop = frappe.get_cached_doc("Property", reservation.property)
-	# a property that has since stopped taking pets must not block check-in;
-	# the quoted line in the snapshot still posts
-	fallback = float(pet_charge_amount(
-		prop, pets,
-		date_diff(reservation.check_out_date, reservation.check_in_date),
-	)) if prop.get("pets_allowed") else 0.0
-	_post_stay_fee(reservation, folio_name, "pet_charge", "Pet Charge",
-	               f"Pets × {pets}", fallback)
 
 
 def _post_stay_fee(reservation, folio_name: str, component: str,

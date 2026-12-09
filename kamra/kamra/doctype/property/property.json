@@ -32,6 +32,7 @@
   "booking_mode",
   "hold_minutes",
   "security_deposit_amount",
+  "deposit_offsets_balance",
   "cleaning_fee",
   "cleaning_fee_taxable",
   "room_levy_label",
@@ -259,6 +260,13 @@
    "fieldname": "security_deposit_amount",
    "fieldtype": "Currency",
    "label": "Security Deposit Amount"
+  },
+  {
+   "default": "1",
+   "description": "When off, security deposits on the folio do not reduce the displayed bill balance.",
+   "fieldname": "deposit_offsets_balance",
+   "fieldtype": "Check",
+   "label": "Security Deposit Offsets Folio Balance"
   },
   {
    "default": "0",
@@ -654,6 +662,7 @@
    "description": "Lets guests and the desk add pets to a booking. Unchecked, a booking with pets is refused.",
    "fieldname": "pets_allowed",
    "fieldtype": "Check",
+   "hidden": 1,
    "label": "Pets Allowed"
   },
   {
@@ -662,6 +671,7 @@
    "description": "Charge per pet, added to the quote as its own line. 0 = pets stay free.",
    "fieldname": "pet_charge",
    "fieldtype": "Currency",
+   "hidden": 1,
    "label": "Pet Charge"
   },
   {
@@ -669,6 +679,7 @@
    "depends_on": "pets_allowed",
    "fieldname": "pet_charge_basis",
    "fieldtype": "Select",
+   "hidden": 1,
    "label": "Pet Charge Basis",
    "options": "Per stay\nPer night"
   },

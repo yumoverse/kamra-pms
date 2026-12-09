@@ -4,7 +4,7 @@
     the reservation drawer and on the booking-confirmed screen. */
 
 import { useState } from "react"
-import { Check, Copy, Link2, MessageCircle } from "lucide-react"
+import { Check, Copy, Link2 } from "lucide-react"
 import { call, newIdempotencyKey } from "../lib/api"
 import { serverError } from "../lib/resource"
 import { useCashierAuth } from "../lib/cashierAuth"
@@ -128,7 +128,6 @@ export default function DepositPanel(props: {
     }
   }
 
-  const waPhone = (props.guestPhone || "").replace(/[^\d]/g, "")
   const secured = deposit.expected > 0 && deposit.due <= 0
 
   return (
@@ -296,15 +295,6 @@ export default function DepositPanel(props: {
                   {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
                   {copied ? t("Copied") : t("Copy message")}
                 </Button>
-                {waPhone && (
-                  <a
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
-                    href={`https://wa.me/${waPhone}?text=${encodeURIComponent(link.message)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <MessageCircle className="size-4" aria-hidden />{translate("WhatsApp")}</a>
-                )}
                 {link.test_mode && (
                   <Button variant="ghost" disabled={busy} onClick={simulate}>
                     {t("Simulate payment (test mode)")}

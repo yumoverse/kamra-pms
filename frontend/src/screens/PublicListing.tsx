@@ -18,7 +18,6 @@ import { Button } from "../components/ui/button"
 import { Sheet } from "../components/ui/sheet"
 import { cur, moneyLocale, adoptUiLocale } from "../lib/money"
 import { formatPhoneDisplay, formatPhoneTel } from "../lib/phone"
-import { petChargeBasis } from "../lib/pets"
 import { useT, t as translate } from "../lib/i18n"
 import { adoptGuestLanguage } from "../lib/dir"
 import { LanguageSwitcher } from "../components/LanguageSwitcher"
@@ -623,7 +622,7 @@ export default function PublicListing() {
               country={p.country}
             />
 
-            {(p.house_rules || p.pets_policy || p.children_policy) && (
+            {(p.house_rules || p.children_policy) && (
               <section className="rounded-2xl border border-zinc-200 bg-white p-5 text-sm shadow-sm">
                 <h2 className="mb-3 text-lg font-semibold text-zinc-900">
                   {t("House rules")}
@@ -631,14 +630,6 @@ export default function PublicListing() {
                 {p.house_rules && (
                   <p className="whitespace-pre-line leading-relaxed text-zinc-600">
                     {p.house_rules}
-                  </p>
-                )}
-                {p.pets_policy && (
-                  <p className="mt-3 text-zinc-600">{t("Pets: {policy}", { policy: p.pets_policy })}</p>
-                )}
-                {!!p.pets_allowed && (p.pet_charge || 0) > 0 && (
-                  <p className="mt-1 text-zinc-600">
-                    {t("Pet charge: {amount} {basis}", { amount: `${cur()}${inr(p.pet_charge || 0)}`, basis: petChargeBasis(p.pet_charge_basis, t) })}
                   </p>
                 )}
                 {p.children_policy && (
@@ -674,13 +665,6 @@ export default function PublicListing() {
                     ? tn(results[primary!.name].quote!.nights, "{n} night · taxes included", "{n} nights · taxes included")
                     : t("Price per night")}
                 </p>
-                {!isSite && (results[primary?.name ?? ""]?.quote?.pet_charge || 0) > 0 && (
-                  <p className="text-xs text-zinc-500">
-                    {tn(search.pets, "Includes {amount} for {n} pet", "Includes {amount} for {n} pets", {
-                      amount: `${cur()}${inr(results[primary!.name].quote!.pet_charge || 0)}`,
-                    })}
-                  </p>
-                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -765,31 +749,6 @@ export default function PublicListing() {
                     </span>
                   )}
                 </label>
-                {!!p.pets_allowed && (
-                  <label className="block">
-                    <span className="mb-1 block text-sm font-medium text-zinc-600">
-                      {t("Pets")}
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      className={inputCls}
-                      value={search.pets}
-                      onChange={(e) =>
-                        setSearch({
-                          ...search,
-                          pets: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                    />
-                    {(p.pet_charge || 0) > 0 && (
-                      <span className="mt-1 block text-xs text-zinc-500">
-                        {cur()}
-                        {inr(p.pet_charge || 0)} {petChargeBasis(p.pet_charge_basis, t)}
-                      </span>
-                    )}
-                  </label>
-                )}
               </div>
               <ChildAges ages={childAges} onChange={setChildAges} selectCls={inputCls} />
               <p className="text-center text-xs text-zinc-400">

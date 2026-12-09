@@ -20,18 +20,10 @@ def _dec(v) -> Decimal:
 
 
 def pet_charge_amount(prop, pets: int, nights: int) -> Decimal:
-	"""What the property charges for this many pets over the stay, before
-	tax. Per stay by default - most homestays charge once per pet, not per
-	night - with Per night for the ones that price it like a room."""
-	pets = max(0, cint(pets))
-	if not pets:
-		return Decimal(0)
-	if not cint(prop.get("pets_allowed")):
+	"""Pets are not accepted. A quote that includes any is refused."""
+	if max(0, cint(pets)):
 		frappe.throw("This property does not accept pets.")
-	amount = _dec(prop.get("pet_charge")) * pets
-	if (prop.get("pet_charge_basis") or "Per stay") == "Per night":
-		amount *= max(cint(nights), 1)
-	return amount
+	return Decimal(0)
 
 
 def small_group_allows_stay(rt, check_in, check_out) -> bool:

@@ -26,7 +26,7 @@ const FINANCE = ["Finance", "Hotel Admin", "System Manager", "Administrator"]
 const BILLABLE = [
   "Room", "Meal Plan", "Food & Beverage", "Minibar", "Laundry", "Spa",
   "Early Check-in", "Late Checkout", "Cleaning Fee", "Extra Guests",
-  "Pet Charge", "Misc",
+  "Tours", "Misc",
 ]
 
 type AccountRow = {

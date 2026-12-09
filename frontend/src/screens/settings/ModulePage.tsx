@@ -19,7 +19,7 @@ export const inputCls =
 /** Money amounts carry the property currency instead of a unit. */
 const MONEY_KEYS = new Set([
   "security_deposit_amount", "gst_slab_threshold", "cleaning_fee",
-  "registration_fee", "max_cash_refund", "pet_charge",
+  "registration_fee", "max_cash_refund",
 ])
 
 export interface OptionSources {

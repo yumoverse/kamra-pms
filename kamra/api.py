@@ -662,6 +662,20 @@ def _stay_money(res):
 	}
 
 
+def _grc_deposit(res) -> dict:
+	"""The refundable security deposit for the printed registration card:
+	what the property requires, what was taken, and what is still held."""
+	from kamra.deposit import deposit_state
+	dep = deposit_state(res)
+	return {
+		"required": dep["required"],
+		"collected": dep["collected"],
+		"held": dep["held"],
+		"due": dep["due"],
+		"status": dep["status"],
+	}
+
+
 @frappe.whitelist()
 @require_perm("Reservation", "handle_stays")
 def registration_card(reservation: str):
@@ -683,6 +697,7 @@ def registration_card(reservation: str):
 			"checkout_time": hhmm(prop.checkout_time) or "",
 		},
 		"money": _stay_money(res),
+		"deposit": _grc_deposit(res),
 		"readiness": {
 			"id_on_file": bool(guest.get("id_file") or guest.get("id_number")),
 			"address_on_file": bool(guest.get("address_proof_file")),
@@ -1547,6 +1562,25 @@ def get_folio(reservation: str):
 	return folio.as_dict()
 
 
+def _net_of_included_tax(gross, rate_pct) -> float:
+	"""Pre-tax amount for a price the guest pays in full. The folio adds tax
+	as amount * rate / 100, so the net is the one that makes that sum equal
+	the typed price."""
+	gross = float(gross)
+	rate = float(rate_pct or 0)
+	if rate <= 0:
+		return gross
+	net = gross * 100.0 / (100.0 + rate)
+	if net + net * rate / 100.0 == gross:
+		return net
+	step = max(abs(net), 1.0) * 1e-15
+	for i in range(1, 40):
+		for candidate in (net + i * step, net - i * step):
+			if candidate + candidate * rate / 100.0 == gross:
+				return candidate
+	return net
+
+
 @frappe.whitelist()
 @require_perm("Folio", "bill")
 def add_folio_charge(folio: str, charge_type: str, description: str,
@@ -1554,9 +1588,16 @@ def add_folio_charge(folio: str, charge_type: str, description: str,
                      posting_date: str | None = None, is_alcohol: int = 0,
                      reservation: str | None = None):
 	_refuse_opening_balance(charge_type)
+	prop = frappe.db.get_value("Folio", folio, "property")
 	# check what the caller sent, before the hotel's own rules pick a rate
-	_check_charge_amount_and_tax(
-		frappe.db.get_value("Folio", folio, "property"), amount, gst_rate)
+	_check_charge_amount_and_tax(prop, amount, gst_rate)
+	from kamra.pricing import rates_include_tax
+	# the number on the form is what the guest pays when room prices already
+	# include tax; the bill still shows the tax taken out of that number
+	if rates_include_tax(prop):
+		gst_rate = _resolve_charge_gst(prop, charge_type, description,
+		                               int(is_alcohol or 0), float(gst_rate or 0))
+		amount = _net_of_included_tax(amount, gst_rate)
 	return _post_folio_charge(folio, charge_type, description, amount,
 	                          gst_rate, posting_date, is_alcohol, reservation)
 
@@ -2235,6 +2276,9 @@ def post_stay_charge(reservation: str, charge_type: str, description: str,
 	# food & beverage carries the F&B rate (5% in India), not 12/18.
 	gst_rate = _resolve_charge_gst(res.property, charge_type, description,
 	                               is_alcohol, gst_rate)
+	from kamra.pricing import rates_include_tax
+	if rates_include_tax(res.property):
+		amount = _net_of_included_tax(amount, gst_rate)
 	folio_name = target_folio(res, charge_type, is_alcohol)
 	out = _post_folio_charge(folio_name, charge_type, description, amount,
 	                         gst_rate, is_alcohol=is_alcohol,
@@ -3563,8 +3607,14 @@ def folio_invoice(folio: str):
 		"transaction_code": p.get("transaction_code"),
 		"gl_code": p.get("gl_code"), "refund_of": p.get("refund_of"),
 	} for p in doc.payments]
+	from kamra.folio import (deposit_offsets_balance, folio_deposit_held,
+	                         folio_paid_on_bill)
+	held = folio_deposit_held(doc)
 	return {
 		"folio": doc.as_dict(),
+		"deposit_held": held,
+		"paid_on_bill": folio_paid_on_bill(doc),
+		"deposit_offsets_balance": deposit_offsets_balance(doc.property),
 		"lines": lines,
 		"payments": payments,
 		"statement": _folio_statement(lines, payments),
@@ -5630,10 +5680,11 @@ def check_out(reservation: str, credit_override_reason: str | None = None,
 	from kamra.checkout import assert_no_open_bills
 	assert_no_open_bills(doc)
 	credit = _assert_settled(doc, credit_override_reason)
-	# a held security deposit that the settled bill used up is recorded as
-	# applied, so the Deposit ledger doesn't keep a departed guest's money
+	# When the deposit offsets the folio, leftover held money pays the bill.
 	from kamra.deposit import apply_held_to_bill
-	apply_held_to_bill(doc)
+	from kamra.folio import deposit_offsets_balance
+	if deposit_offsets_balance(doc.property):
+		apply_held_to_bill(doc)
 	doc.status = "Checked Out"
 	doc.flags.kamra_check_out = True  # passed the checks above (Reservation.validate)
 	doc.save()
@@ -6923,9 +6974,9 @@ def _booking_property_policy(property: str) -> dict:
 	# arrival and departure time of an overnight stay
 	prop["checkin_time"] = str(prop.get("checkin_time") or "14:00")[:5]
 	prop["checkout_time"] = str(prop.get("checkout_time") or "11:00")[:5]
-	prop["pets_allowed"] = int(prop.get("pets_allowed") or 0)
-	prop["pet_charge"] = float(prop.get("pet_charge") or 0)
-	prop["pet_charge_basis"] = prop.get("pet_charge_basis") or "Per stay"
+	prop["pets_allowed"] = 0
+	prop["pet_charge"] = 0.0
+	prop["pet_charge_basis"] = "Per stay"
 	prop["cancellation_fee"] = prop.get("cancellation_fee") or "None"
 	prop["no_show_charge"] = prop.get("no_show_charge") or "None"
 	prop["free_cancel_days"] = int(prop.get("free_cancel_days") or 0)
@@ -9249,6 +9300,7 @@ def property_locale(property: str):
 	        "fnb_charge_words": list(_FNB_WORDS),
 	        # a dry property hides every alcohol field and label
 	        "sells_alcohol": bool(int(get_setting(property, "sells_alcohol") or 0)),
+	        "rates_include_tax": bool(prop.get("rates_include_tax")),
 	        "brand_accent": prop.get("brand_accent") or ""}
 
 

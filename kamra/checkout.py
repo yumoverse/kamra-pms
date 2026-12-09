@@ -549,7 +549,17 @@ def _checkout_context(reservation: str) -> dict:
 						             "correct it (move a charge or a payment).").format(
 							f["folio"], symbol, rest, max(avail, 0.0))})
 
-	if held > EPS and in_house and not any(r["kind"] == "deposit" for r in refunds):
+	from kamra.folio import deposit_offsets_balance
+	if (not deposit_offsets_balance(res.property) and held > EPS and dep_folio
+	        and in_house and not any(r.get("kind") == "deposit" for r in refunds)):
+		refunds.append({
+			"kind": "deposit", "folio": dep_folio,
+			"folio_type": "Guest", "amount": round(held, 2),
+			"source": "security_deposit",
+			"mode": _deposit_mode(dep_folio, modes) or _fallback_mode(modes),
+		})
+	elif (held > EPS and in_house and not any(r.get("kind") == "deposit" for r in refunds)
+	      and deposit_offsets_balance(res.property)):
 		notices.append({
 			"code": "deposit_applied",
 			"message": _("The security deposit of {0}{1:,.2f} still held counts "

@@ -29,6 +29,10 @@ const inr = (n: unknown) =>
   fmtAmount(n ?? 0)
 
 interface InvoiceData {
+  /** security deposits on the folio (separate hold when deposit_offsets_balance is off) */
+  deposit_held?: number
+  paid_on_bill?: number
+  deposit_offsets_balance?: boolean
   folio: {
     name: string
     property?: string
@@ -178,7 +182,7 @@ interface InvoiceData {
 
 const CHARGE_TYPES = [
   "Food & Beverage", "Minibar", "Laundry", "Spa", "Taxi",
-  "Early Check-in", "Late Checkout", "Pet Charge", "Discount", "Misc",
+  "Early Check-in", "Late Checkout", "Tours", "Discount", "Misc",
 ]
 
 const inputCls =
@@ -1359,9 +1363,23 @@ export default function FolioView() {
                 </div>
               )}
               <p className="text-zinc-500">
-                {t("Paid")}: {cur()}{inr(folio.payments_total)} ·{" "}
-                {/* paid more than charged so far: that money is the guest's advance */}
-                {folio.balance < 0 ? t("Advance") : t("Balance")}:{" "}
+                {data.deposit_offsets_balance
+                  ? (
+                    <>
+                      {t("Paid")}: {cur()}{inr(folio.payments_total)} ·{" "}
+                      {folio.balance < 0 ? t("Advance") : t("Balance")}:{" "}
+                    </>
+                  )
+                  : (
+                    <>
+                      {t("Paid on bill")}: {cur()}{inr(data.paid_on_bill ?? folio.payments_total)}
+                      {(data.deposit_held ?? 0) > 0 && (
+                        <> · {t("Security Deposit")}: {cur()}{inr(data.deposit_held)}</>
+                      )}
+                      {" · "}
+                      {folio.balance < 0 ? t("Advance") : t("Balance")}:{" "}
+                    </>
+                  )}
                 <span
                   className={
                     folio.balance > 0
@@ -1492,13 +1510,21 @@ export default function FolioView() {
                   setCharge({ ...charge, description: e.target.value })
                 }
               />
-              <input
-                className={`${inputCls} w-24`}
-                type="number"
-                placeholder={translate(`${cur()}`)}
-                value={charge.amount}
-                onChange={(e) => setCharge({ ...charge, amount: e.target.value })}
-              />
+              <label className="block">
+                <input
+                  className={`${inputCls} w-28`}
+                  type="number"
+                  placeholder={translate(`${cur()}`)}
+                  aria-label={t("Amount")}
+                  value={charge.amount}
+                  onChange={(e) => setCharge({ ...charge, amount: e.target.value })}
+                />
+                {loc.rates_include_tax && (
+                  <span className="mt-1 block max-w-40 text-xs text-zinc-500">
+                    {t("Guest pays this. Tax is included.")}
+                  </span>
+                )}
+              </label>
               {noTax ? null : fixedRate !== null ? (
                 /* the server taxes food & beverage at the pack's F&B rate
                    whatever is picked (_resolve_charge_gst) - show that rate

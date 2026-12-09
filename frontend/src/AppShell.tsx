@@ -15,7 +15,7 @@ import {
   UserRound,
   X,
 } from "lucide-react"
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
+import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom"
 import UpdateNag from "./components/UpdateNag"
 import ErrorBoundary from "./components/ErrorBoundary"
 import SetupNag from "./components/SetupNag"
@@ -23,6 +23,7 @@ import { Avatar } from "./components/ui/avatar"
 import { Button } from "./components/ui/button"
 import {
   appForPath,
+  isHiddenPath,
   useConnectedApps,
   itemVisible,
   visibleApps,
@@ -391,7 +392,6 @@ export default function AppShell() {
   const [property, setProperty] = useState(getCurrentProperty())
   const [demoMode, setDemoMode] = useState(false)
   const [build, setBuild] = useState<string | null>(null)
-  // co-branding: the hotel's name and logo on top, Kamra PMS kept beneath
   const [brand, setBrand] = useState<{ name: string | null; logo: string | null }>({ name: null, logo: null })
   const [navOpen, setNavOpen] = useState(false)
 
@@ -399,7 +399,7 @@ export default function AppShell() {
     getSiteInfo().then((info) => {
       setBuild(versionLabel(info))
       setBrand({ name: info.brand_name ?? null, logo: info.brand_logo ?? null })
-      document.title = info.brand_name ? `${info.brand_name} · Kamra PMS` : "Kamra PMS"
+      document.title = info.brand_name || ""
     })
   }, [])
 
@@ -613,18 +613,8 @@ export default function AppShell() {
     >
       <img src={brand.logo || asset("kamra-mark.svg")} alt="" className="size-7 object-contain" aria-hidden />
       {brand.name ? (
-        <span className="min-w-0 leading-tight">
-          <span className="block truncate text-sm font-semibold text-zinc-900">{brand.name}</span>
-          <span className="block text-[10px] font-semibold tracking-[0.2em] text-brand-600">KAMRA PMS</span>
-        </span>
-      ) : (
-        <span className="text-lg font-semibold tracking-tight text-zinc-900">
-          kamra
-          <span className="ml-1 align-middle text-[10px] font-semibold tracking-[0.2em] text-brand-600">
-            PMS
-          </span>
-        </span>
-      )}
+        <span className="min-w-0 truncate text-sm font-semibold text-zinc-900">{brand.name}</span>
+      ) : null}
     </NavLink>
   )
 
@@ -652,13 +642,15 @@ export default function AppShell() {
       {build ? (
         <p
           className="px-2.5 pt-2 text-[11px] text-zinc-400"
-          title={t("The Kamra version this site is running")}
+          title={t("The version this site is running")}
         >
-          Kamra v{build}
+          v{build}
         </p>
       ) : null}
     </>
   )
+
+  if (isHiddenPath(location.pathname)) return <Navigate to="/" replace />
 
   return (
     // Floor pages (POS / Kitchen) get a bounded frame at lg+ so only pane

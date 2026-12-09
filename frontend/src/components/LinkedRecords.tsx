@@ -9,6 +9,7 @@ import {
 } from "lucide-react"
 
 import { call } from "../lib/api"
+import { isHiddenPath } from "../lib/apps"
 import { cur, moneyLocale } from "../lib/money"
 import { t as translate, useUILanguage } from "../lib/i18n"
 
@@ -94,7 +95,7 @@ export default function LinkedRecords({
           </span>
         </button>,
       )
-  if (links.group_booking && !exclude.includes("group"))
+  if (links.group_booking && !exclude.includes("group") && !isHiddenPath("/groups"))
     chips.push(
       <button
         key="group"
@@ -110,7 +111,7 @@ export default function LinkedRecords({
         })}
       </button>,
     )
-  if (links.event && !exclude.includes("event"))
+  if (links.event && !exclude.includes("event") && !isHiddenPath("/events"))
     chips.push(
       <button
         key="event"

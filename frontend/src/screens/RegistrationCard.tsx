@@ -4,6 +4,7 @@ import {
 import { Link, useParams } from "react-router-dom"
 import { call, getCurrentProperty } from "../lib/api"
 import EditableNationality from "../components/EditableNationality"
+import NationalityField from "../components/NationalityField"
 import { Button } from "../components/ui/button"
 import { chargesTax, cur, locale, moneyLocale, taxLabel, useLocale } from "../lib/money"
 import { serverError } from "../lib/resource"
@@ -72,6 +73,13 @@ interface Grc {
     booked_by_name: string | null
     source: string
     special_requests: string | null
+  }
+  deposit?: {
+    required: number
+    collected: number
+    held: number
+    due: number
+    status: string
   }
   money?: {
     folio: string
@@ -232,11 +240,10 @@ function OccupantsEditor(props: {
                 <option key={g} value={g}>{translate(g)}</option>
               ))}
             </select>
-            <input
-              className={`${editInputCls} w-24`}
-              placeholder={translate("Nationality")}
+            <NationalityField
+              className={`${editInputCls} w-36`}
               value={o.nationality ?? ""}
-              onChange={(e) => set(i, { nationality: e.target.value })}
+              onChange={(nationality) => set(i, { nationality })}
             />
             {noMinorId(o) ? (
               <span
@@ -724,6 +731,14 @@ export default function RegistrationCard() {
                   (chargesTax() ? ` (${t("incl. {tax}", { tax: d.tax_label ?? taxLabel() })})` : "")}
               />
               <Row label={t("Advance paid")} value={`${cur()}${inr(r.advance_paid)}`} />
+              {d.deposit && (d.deposit.required > 0 || d.deposit.collected > 0) && (
+                <>
+                  <Row label={t("Security deposit required")} value={`${cur()}${inr(d.deposit.required)}`} />
+                  <Row label={t("Deposit collected")} value={`${cur()}${inr(d.deposit.collected)}`} />
+                  <Row label={t("Deposit held")} value={`${cur()}${inr(d.deposit.held)}`} />
+                  <Row label={t("Deposit due")} value={`${cur()}${inr(d.deposit.due)}`} />
+                </>
+              )}
               <Row label={t("Source")} value={r.source} />
             </section>
           </div>

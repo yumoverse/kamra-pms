@@ -5,7 +5,6 @@ import {
   CircleCheck,
   KeyRound,
   Loader2,
-  MessageCircle,
   Printer,
   Star,
   Wifi,
@@ -21,6 +20,7 @@ import { Badge } from "./ui/badge"
 import { Sheet } from "./ui/sheet"
 import { IdDocumentField } from "./IdDocumentField"
 import CheckInGuests, { type GuestOccupant } from "./CheckInGuests"
+import NationalityField from "./NationalityField"
 import type { IdRead } from "./IdScan"
 import { SignaturePad } from "./SignaturePad"
 import DepositPanel, { type DepositState } from "./DepositPanel"
@@ -205,7 +205,7 @@ const BUILT_IN: Record<string, { title: string; instruction: string }> = {
   stay_info: {
     title: translate("Wi-Fi and stay info"),
     instruction:
-      translate("Tell the guest the Wi-Fi, breakfast and check-out times. Print it or send it on WhatsApp."),
+      translate("Tell the guest the Wi-Fi, breakfast and check-out times. Print it for them."),
   },
   guest_requests: {
     title: translate("Anything needed?"),
@@ -777,7 +777,6 @@ export default function CheckInDialog(props: {
                   [
                     ["phone", t("Phone"), "tel"],
                     ["email", t("Email"), "email"],
-                    ["nationality", t("Nationality"), "text"],
                   ] as const
                 ).map(([k, label, type]) => (
                   <label key={k} className="block">
@@ -793,6 +792,17 @@ export default function CheckInDialog(props: {
                     />
                   </label>
                 ))}
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-zinc-500">{t("Nationality")}</span>
+                  <NationalityField
+                    className={inputCls}
+                    value={details.nationality}
+                    onChange={(nationality) => {
+                      setDetails((d) => ({ ...d, nationality }))
+                      setDetailsDirty(true)
+                    }}
+                  />
+                </label>
                 <label className="block">
                   <span className="mb-1 block text-xs font-medium text-zinc-500">{t("ID type")}</span>
                   <select
@@ -1284,8 +1294,6 @@ function StayInfoCard({ flow }: { flow: Flow }) {
       [t("Good to know"), info.guest_info_note],
     ] as [string, string][]
   ).filter(([, v]) => v)
-  const text = lines.map(([k, v]) => `${k}: ${v}`).join("\n")
-  const phone = (flow.guest.phone ?? "").replace(/[^\d]/g, "")
 
   function print() {
     const w = window.open("", "_blank", "width=420,height=600")
@@ -1319,16 +1327,6 @@ function StayInfoCard({ flow }: { flow: Flow }) {
         <Button variant="outline" onClick={print}>
           <Printer className="size-4" aria-hidden /> {t("Print")}
         </Button>
-        {phone && (
-          <a
-            href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
-          >
-            <MessageCircle className="size-4" aria-hidden /> {t("Send on WhatsApp")}
-          </a>
-        )}
       </div>
     </div>
   )

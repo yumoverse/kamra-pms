@@ -16,6 +16,7 @@ import { cn } from "../lib/utils"
 import { Button } from "./ui/button"
 import CameraCapture from "./CameraCapture"
 import IdScan, { type IdRead } from "./IdScan"
+import NationalityField from "./NationalityField"
 
 export interface GuestOccupant {
   row: string
@@ -251,8 +252,8 @@ export default function CheckInGuests({ reservation, guest, guestName, guestHasP
                 </select>
                 <input className={inputCls} placeholder={t("ID number")} value={d.id_number} autoComplete="off"
                   onChange={(e) => set(i, { id_number: e.target.value })} />
-                <input className={cn(inputCls, "col-span-2")} placeholder={t("Nationality")} value={d.nationality}
-                  onChange={(e) => set(i, { nationality: e.target.value })} />
+                <NationalityField className={cn(inputCls, "col-span-2")} value={d.nationality}
+                  onChange={(nationality) => set(i, { nationality })} />
               </>
             )}
           </div>

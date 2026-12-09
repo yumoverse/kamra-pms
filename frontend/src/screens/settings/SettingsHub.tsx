@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { isHiddenModule } from "../../lib/apps"
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import {
   Activity,
@@ -199,7 +200,7 @@ export default function SettingsHub() {
 
   const nav: NavEntry[] = useMemo(() => {
     if (!schema) return []
-    const mods: NavEntry[] = schema.modules.map((m) => ({
+    const mods: NavEntry[] = schema.modules.filter((m) => !isHiddenModule(m.id)).map((m) => ({
       id: m.id, title: m.title, description: m.description, group: m.group,
       icon: MODULE_ICON[m.id] ?? LayoutGrid, off: m.toggle && !m.enabled,
     }))
@@ -229,6 +230,7 @@ export default function SettingsHub() {
       return terms.every((term) => pool.some((w) => w.startsWith(term)))
     }
     for (const m of schema.modules) {
+      if (isHiddenModule(m.id)) continue
       if (has(m.title, m.description)) out.push({ page: m.id, pageTitle: m.title, label: m.title, sub: m.description })
       for (const sec of m.sections)
         for (const s of sec.settings)

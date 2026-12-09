@@ -10,6 +10,7 @@ import {
   Wallet,
 } from "lucide-react"
 import { call, getCurrentProperty } from "../lib/api"
+import { isHiddenPath } from "../lib/apps"
 import { serverError } from "../lib/resource"
 import { useCashierAuth } from "../lib/cashierAuth"
 import { Button } from "../components/ui/button"
@@ -566,12 +567,14 @@ export default function CashierTill() {
                     >
                       {t("Front Desk")}
                     </Link>
+                    {!isHiddenPath("/pos") && (
                     <Link
                       to="/pos"
                       className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50"
                     >
                       {t("Restaurant POS")}
                     </Link>
+                    )}
                   </div>
                 </div>
               )}

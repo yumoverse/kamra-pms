@@ -103,7 +103,7 @@ SAC_CODES = {
 	"Early Check-in": "996311",
 	"Late Checkout": "996311",
 	"Early Departure": "996311",   # charged for the booked room supply
-	"Pet Charge": "996311",        # part of the stay, billed with the room
+	"Tours": "999799",             # other recreational services
 	"Meal Plan": "996311",         # bundled into the accommodation supply
 	"Extra Guests": "996311",      # extra beds in a let unit, same supply
 	"Rate Adjustment": "996311",   # a later change to a night's room rate

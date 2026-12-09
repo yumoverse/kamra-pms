@@ -4578,6 +4578,8 @@ Page ,Page ,صفحة ,Página ,Página ,第 ,screens/Agents.tsx,,translated
 Page {n},Page {n},صفحة {n},Página {n},Página {n},第 {n} 页,components/ResourceScreen.tsx; screens/Agents.tsx,n,translated
 Page not found.,Page not found.,الصفحة غير موجودة.,Página no encontrada.,Página não encontrada.,页面未找到。,App.tsx,,translated
 Page Slug Prefix,Page Slug Prefix,بادئة رابط الصفحة,Prefijo de la ruta pública,Prefixo de slug de página,页面路径前缀,screens/BookingEngine.tsx,,translated
+Paid on bill,Paid on bill,مدفوع على الفاتورة,Pagado en la cuenta,Pago na conta,账单已付,,,translated
+Paid on bill,Paid on bill,مدفوع على الفاتورة,Pagado en la cuenta,Pago na conta,账单已付,screens/FolioView.tsx,,translated
 Paid,Paid,مدفوع,Pagado,Pago,已付款,components/CheckOutDialog.tsx; components/RoomDrawer.tsx; screens/FolioView.tsx; screens/InHouse.tsx; screens/Payables.tsx; screens/Receivables.tsx; screens/Recreation.tsx; screens/RegistrationCard.tsx; screens/ReservationDetail.tsx; screens/Today.tsx; screens/pos/PosSidePanel.tsx,,translated
 PAID,PAID,مدفوع,PAGADO,PAGO,已付款,lib/thermal.ts,,translated
 Paid {amount},Paid {amount},المدفوع {amount},Pagado {amount},Pago {amount},已付 {amount},screens/CRS.tsx,amount,translated

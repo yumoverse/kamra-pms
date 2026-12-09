@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from "react"
+import { useEffect, useState } from "react"
 import { updateResource, serverError } from "../lib/resource"
 import { Button } from "./ui/button"
+import NationalityField from "./NationalityField"
 import { t as translate, useUILanguage } from "../lib/i18n"
 
 const inputCls =
@@ -16,16 +17,15 @@ export default function EditableNationality(props: {
   variant?: "inline" | "row"
 }) {
   useUILanguage()
-  const listId = useId()
   const variant = props.variant ?? "inline"
   const displayed = props.value?.trim() || "-"
   const [editing, setEditing] = useState(false)
-  const [val, setVal] = useState(props.value ?? "Indian")
+  const [val, setVal] = useState(props.value ?? "")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!editing) setVal(props.value ?? "Indian")
+    if (!editing) setVal(props.value ?? "")
   }, [props.value, editing])
 
   async function save() {
@@ -45,27 +45,14 @@ export default function EditableNationality(props: {
   }
 
   function startEdit() {
-    setVal(props.value ?? "Indian")
+    setVal(props.value ?? "")
     setError(null)
     setEditing(true)
   }
 
   const editor = editing ? (
     <span className="flex flex-wrap items-center gap-1 print:hidden">
-      <input
-        className={inputCls}
-        value={val}
-        onChange={(e) => setVal(e.target.value)}
-        placeholder={translate("Nationality")}
-        list={listId}
-      />
-      <datalist id={listId}>
-        {["Indian", "American", "British", "Canadian", "Australian", "German", "French", "Japanese", "Chinese", "Singaporean", "UAE", "Other"].map(
-          (n) => (
-            <option key={n} value={n} />
-          ),
-        )}
-      </datalist>
+      <NationalityField className={inputCls} value={val} onChange={setVal} />
       <Button
         variant="outline"
         className="!px-2 !py-1 text-xs"

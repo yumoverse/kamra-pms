@@ -14,11 +14,11 @@ import {
   Loader2,
   MoonStar,
   Search,
-  Sparkles,
   TriangleAlert,
 } from "lucide-react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { call } from "../lib/api"
+import { isHiddenPath } from "../lib/apps"
 import CheckOutDialog from "../components/CheckOutDialog"
 import CheckInDialog from "../components/CheckInDialog"
 import NoShowDialog from "../components/NoShowDialog"
@@ -283,11 +283,9 @@ function Message({ tone, children }: { tone: "info" | "warn" | "block" | "ok"; c
   return <div className={cn("rounded-lg border px-3 py-2 text-sm", cls)}>{children}</div>
 }
 
-/** What to do about a check: usual fixes, ask the agent, or override. */
-function FixHelp({ check, date }: { check: Check; date: string }) {
-  const property = decodeURIComponent(useParams().property ?? "")
+/** What to do about a check: usual fixes, or override. */
+function FixHelp({ check }: { check: Check }) {
   const { t } = useT()
-  const navigate = useNavigate()
   const fix = CHECK_FIXES[check.key]
   if (!fix) return null
   return (
@@ -298,7 +296,7 @@ function FixHelp({ check, date }: { check: Check; date: string }) {
         {fix.steps.map((st) => (
           <li key={st.text}>
             {t(st.text)}
-            {st.to && (
+            {st.to && !isHiddenPath(st.to) && (
               <Link to={st.to} className="ms-2 text-brand-700 hover:underline">
                 {t(st.cta ?? "Open")} →
               </Link>
@@ -306,17 +304,6 @@ function FixHelp({ check, date }: { check: Check; date: string }) {
           </li>
         ))}
       </ol>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          className="h-8 px-3 text-xs"
-          onClick={() => navigate("/assistant", { state: { prompt: translate(fix.ask(check.count, date)), property } })}
-        >
-          <Sparkles className="me-1.5 size-3.5" aria-hidden />
-          {t("Ask Kamra Agent to help")}
-        </Button>
-        <span className="text-xs text-zinc-400">{t("It opens the agent with this check described. You approve what it changes.")}</span>
-      </div>
       <p className="mt-3 text-xs text-zinc-500">
         <span className="font-medium text-zinc-600">{t("If you override:")}</span> {t(fix.override)}
       </p>
@@ -358,7 +345,7 @@ function CheckBlock({
       </div>
       {check.count > 0 && <p className="text-xs text-zinc-500">{t(check.action)}</p>}
       {check.count > 0 && !state.ran && check.severity !== "info" && (
-        <FixHelp check={check} date={state.business_date} />
+        <FixHelp check={check} />
       )}
       {children}
       {blocking && !ack && !state.ran && (

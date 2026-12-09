@@ -1,7 +1,7 @@
 {
-  "name": "Kamra PMS",
-  "short_name": "Kamra",
-  "description": "Kamra hotel PMS - front desk, housekeeping and billing.",
+  "name": "PMS",
+  "short_name": "PMS",
+  "description": "Front desk, housekeeping and billing.",
   "start_url": "/kamra",
   "scope": "/kamra",
   "display": "standalone",

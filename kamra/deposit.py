@@ -17,9 +17,11 @@ withhold  _post_folio_charge (a damage line, revenue)
 refund    _refund_folio_payment (the refund writer: till, folio, ledger)
           ledger: Deposit debit (liability down) - not the Guest ledger
 
-The deposit payment row already counts in the folio's payments, so the
-guest's balance stays right without a second payment row: a withheld part
-is absorbed by the damage charge, the rest leaves the folio as a refund.
+When deposit_offsets_balance is on (default), the deposit payment row
+counts in the folio's payments, so the guest's balance stays right without
+a second payment row. When off, balance is the bill only; the deposit is
+refunded at check-out. A withheld part is absorbed by the damage charge;
+the rest leaves the folio as a refund.
 """
 
 from __future__ import annotations
@@ -305,15 +307,22 @@ def refund_deposit(reservation: str, amount: float | None = None,
 	folio = _guest_folio(res)
 	if not folio:
 		frappe.throw(_("No guest folio for this stay."))
-	# the deposit can only come back out of the guest's credit - if the
-	# folio still owes money, settle or withhold first (also stops a deposit
-	# that went back through the folio's own refund form going back twice)
-	credit = -flt(frappe.db.get_value("Folio", folio, "balance"))
-	if amt > credit + 0.009:
-		frappe.throw(_(
-			"The guest folio only has {0:,.2f} in credit. Settle the bill "
-			"or withhold against it before refunding the deposit.")
-			.format(max(credit, 0)))
+	# When the deposit offsets the folio balance, it only leaves through
+	# folio credit. When it does not, refund once the bill is settled.
+	from kamra.folio import deposit_offsets_balance
+	if deposit_offsets_balance(res.property):
+		credit = -flt(frappe.db.get_value("Folio", folio, "balance"))
+		if amt > credit + 0.009:
+			frappe.throw(_(
+				"The guest folio only has {0:,.2f} in credit. Settle the bill "
+				"or withhold against it before refunding the deposit.")
+				.format(max(credit, 0)))
+	else:
+		owed = flt(frappe.db.get_value("Folio", folio, "balance"))
+		if owed > 0.009:
+			frappe.throw(_(
+				"Settle the bill ({0:,.2f} still due) before refunding the deposit.")
+				.format(owed))
 	mode = mode or _last_mode(folio) or "Cash"
 	from kamra.localization import pack_for, payment_modes
 	modes = payment_modes(pack_for(res.property))
