@@ -40,6 +40,8 @@ def get_context(context):
 	# Inject before the module script so the token is set before the app boots.
 	html = html.replace("</head>", boot + "</head>", 1)
 	html = _with_meta(html, frappe.request.path if frappe.request else "/")
+	from kamra.branding import inject_brand
+	html = inject_brand(html)
 
 	context.spa_html = html
 	context.no_cache = 1
@@ -49,7 +51,8 @@ def get_context(context):
 # Link previews and most crawlers never run the SPA, so the guest pages get
 # their title, description and image in the HTML itself. Staff screens and
 # tokenized check-in links are kept out of search.
-_GUEST = re.compile(r"^/(?:$|(?:kamra/)?book(?:/|$)|(?:kamra/)?stay/([^/]+))")
+# `/` is the staff desk. Public booking pages keep their own title and image.
+_GUEST = re.compile(r"^/(?:(?:kamra/)?book(?:/|$)|(?:kamra/)?stay/([^/]+))")
 
 
 def _with_meta(html: str, path: str) -> str:

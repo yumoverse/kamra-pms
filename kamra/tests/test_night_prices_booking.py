@@ -297,3 +297,88 @@ class NightPricesBookingTestCase(IntegrationTestCase):
 		self.assertTrue(pv["reprices"])
 		self.assertAlmostEqual(pv["new_amount"], 3200, places=1)  # 1200 + 1000 + 1000
 		self.assertTrue(pv["needs_confirmation"])
+
+	# -- a stay already booked --------------------------------------------
+
+	def _ota_priced(self):
+		"""A stay whose nights were locked by the channel, not the rate card."""
+		from kamra.api import create_booking
+		name = create_booking(
+			self.property, self.room_type, self.ci, self.d3, "OTA Guest")["reservation"]
+		res = frappe.get_doc("Reservation", name)
+		res.auto_price = 0
+		res.rate_lock_key = None
+		res.channel = "Hostelworld"
+		res.set("night_rates", [
+			{"stay_date": self.ci, "rate": 250, "gst_rate": 0, "hand_price": 0,
+			 "meal_amount": 0, "demand_premium_pct": 0},
+			{"stay_date": self.d2, "rate": 400, "gst_rate": 0, "hand_price": 0,
+			 "meal_amount": 0, "demand_premium_pct": 0},
+		])
+		res.save(ignore_permissions=True)
+		return name
+
+	def test_one_night_changes_and_the_other_keeps_the_locked_price(self):
+		from kamra.api import set_stay_night_rates
+		name = self._ota_priced()
+		preview = set_stay_night_rates(name, [{"date": self.ci, "price": 180}])
+		self.assertTrue(preview["needs_confirmation"])
+		self.assertFalse(preview["applied"])
+		res = frappe.get_doc("Reservation", name)
+		self.assertEqual([float(r.rate) for r in res.night_rates], [250, 400])
+		out = set_stay_night_rates(
+			name, [{"date": self.ci, "price": 180}], confirm_price=1)
+		self.assertTrue(out["applied"])
+		res.reload()
+		self.assertEqual(res.auto_price, 0)
+		by_date = {str(r.stay_date): float(r.rate) for r in res.night_rates}
+		# 180 replaces the first night; 400 stays. Neither falls back to the
+		# 1000 rate card.
+		self.assertEqual(by_date, {self.ci: 180, self.d2: 400})
+		self.assertAlmostEqual(float(res.amount_after_tax), 580, places=1)
+		self.assertTrue(frappe.db.exists("Agent Action Log", {
+			"action_type": "set_night_prices", "reference_name": name}))
+
+	def test_the_same_price_is_not_written_again(self):
+		from kamra.api import set_stay_night_rates
+		name = self._ota_priced()
+		out = set_stay_night_rates(name, [{"date": self.ci, "price": 250}])
+		self.assertFalse(out["changed"])
+		self.assertFalse(out["applied"])
+		self.assertFalse(frappe.db.exists("Agent Action Log", {
+			"action_type": "set_night_prices", "reference_name": name}))
+
+	def test_a_rate_plan_still_owns_the_price(self):
+		from kamra.api import create_booking, set_stay_night_rates
+		plan = frappe.get_doc({"doctype": "Rate Plan", "property": self.property,
+			"rate_plan_name": "Stay", "code": "STY", "modifier_type": "Percent",
+			"modifier_value": -10}).insert(ignore_permissions=True).name
+		name = create_booking(
+			self.property, self.room_type, self.ci, self.d3, "Plan Guest",
+			rate_plan=plan)["reservation"]
+		with self.assertRaisesRegex(frappe.ValidationError, "rate plan"):
+			set_stay_night_rates(name, [{"date": self.ci, "price": 800}])
+
+	def test_a_charged_night_is_corrected_to_the_typed_price(self):
+		from kamra.api import create_booking, set_stay_night_rates
+		from kamra.folio import charged_nights, open_folio, post_room_night
+		name = create_booking(
+			self.property, self.room_type, self.ci, self.d3, "In House")["reservation"]
+		res = frappe.get_doc("Reservation", name)
+		open_folio(res)
+		post_room_night(res, self.ci)
+		set_stay_night_rates(name, [
+			{"date": self.ci, "price": 700},
+			{"date": self.d2, "price": 700},
+		], confirm_price=1)
+		res.reload()
+		by_date = {str(r.stay_date): float(r.rate) for r in res.night_rates}
+		self.assertEqual(by_date[self.ci], 700)
+		self.assertEqual(by_date[self.d2], 700)
+		self.assertAlmostEqual(float(res.amount_after_tax), 1400, places=1)
+		# the original room line stays; a reversal and the new amount follow it
+		self.assertAlmostEqual(charged_nights(name)[self.ci]["base"], 700, places=1)
+
+	def test_setting_stay_rates_needs_set_rates(self):
+		from kamra.api import set_stay_night_rates
+		self.assertEqual(set_stay_night_rates._kamra_perm, ("Rate Plan", "set_rates"))

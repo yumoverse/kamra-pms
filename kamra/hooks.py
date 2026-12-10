@@ -125,27 +125,24 @@ kamra_localization = {
 
 # Served single-page app
 # -----------------------
-# The React front-end mounts at /kamra and owns all client-side routes
-# (front desk, booking engine, housekeeping, self check-in). The `kamra` www
-# page (kamra/www/kamra.py) serves the built shell with the CSRF token
-# injected; every deep link falls through to it so browser refresh works.
+# The staff app is the site root (http://host:8000/). The `kamra` www page
+# (kamra/www/kamra.py) serves the built shell. kamra.branding.resolve_website_path
+# sends the app's own routes there, so a refresh of /billing still opens the
+# desk. /kamra and /kamra/<path> redirect to the same path without that prefix
+# (old links, guest check-in URLs, password-reset mail). 302 so a browser does
+# not cache the hop.
 website_route_rules = [
 	{"from_route": "/kamra/<path:app_path>", "to_route": "kamra"},
 ]
 
-# Clean, shareable guest URLs redirect into the SPA's routes.
+website_path_resolver = ["kamra.branding.resolve_website_path"]
+
 website_redirects = [
-	{"source": r"/book$", "target": "/kamra/book"},
-	{"source": r"/book/(.*)", "target": r"/kamra/book/\1"},
-	{"source": r"/stay$", "target": "/kamra/stay"},
-	{"source": r"/stay/(.*)", "target": r"/kamra/stay/\1"},
-	{"source": r"/hk$", "target": "/kamra/hk"},
-	{"source": r"/checkin/(.*)", "target": r"/kamra/checkin/\1"},
-	# Frappe password-reset emails land on /update-password?key=… — keep the key
-	# and show Kamra's own set-password screen instead of Desk's HTML form.
+	{"source": r"/kamra$", "target": "/", "redirect_http_status": 302},
 	{
-		"source": r"/update-password$",
-		"target": "/kamra/update-password",
+		"source": r"/kamra/(.*)",
+		"target": r"/\1",
+		"redirect_http_status": 302,
 		"forward_query_parameters": True,
 	},
 ]
@@ -465,7 +462,11 @@ override_whitelisted_methods = {
 kamra_door_lock_adapters = {"manual": "kamra.door_lock.ManualAdapter"}
 
 # Remote MCP + OAuth live at /mcp and /mcp/oauth/* (not the SPA).
-page_renderer = ["kamra.mcp_http.MCPPageRenderer"]
+# The brand renderer serves /manifest.webmanifest and the install icons.
+page_renderer = [
+	"kamra.branding.BrandAssetRenderer",
+	"kamra.mcp_http.MCPPageRenderer",
+]
 
 # Request Events
 # ----------------

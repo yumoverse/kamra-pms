@@ -16,7 +16,6 @@ import {
   X,
 } from "lucide-react"
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom"
-import UpdateNag from "./components/UpdateNag"
 import ErrorBoundary from "./components/ErrorBoundary"
 import SetupNag from "./components/SetupNag"
 import { Avatar } from "./components/ui/avatar"
@@ -39,7 +38,6 @@ import {
   setCurrentProperty,
   type PropertyRow,
 } from "./lib/api"
-import { asset } from "./lib/asset"
 import { useAuth } from "./lib/auth"
 import { subscribeRealtime } from "./lib/realtime"
 import { getTheme, setTheme } from "./lib/theme"
@@ -611,7 +609,9 @@ export default function AppShell() {
       aria-label={t("Home")}
       className="flex items-center gap-2 rounded-lg px-1 outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
     >
-      <img src={brand.logo || asset("kamra-mark.svg")} alt="" className="size-7 object-contain" aria-hidden />
+      {brand.logo ? (
+        <img src={brand.logo} alt="" className="size-7 object-contain" aria-hidden />
+      ) : null}
       {brand.name ? (
         <span className="min-w-0 truncate text-sm font-semibold text-zinc-900">{brand.name}</span>
       ) : null}
@@ -669,7 +669,6 @@ export default function AppShell() {
           </a>
         </div>
       )}
-      {!kiosk && !demoMode && <UpdateNag />}
       {!kiosk && !demoMode && <SetupNag />}
       <div className="flex min-h-0 flex-1">
       {!kiosk && (

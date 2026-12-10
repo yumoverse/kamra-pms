@@ -19,6 +19,9 @@ from kamra.business_date import get_business_date
 
 CHARGE_TYPE_TO_CODE = {
 	"Room": ("1000", "Room Charge", "Rooms", "Room"),
+	# a room amount the desk adds on top of the nightly rate (not a night
+	# the audit posts, so it does not replace that night)
+	"Extra Room": ("1020", "Extra Room", "Rooms", "Extra Room"),
 	"Meal Plan": ("1100", "Meal Plan", "F&B", "Meal Plan"),
 	"Food & Beverage": ("2000", "Food & Beverage", "F&B", "Food & Beverage"),
 	"Minibar": ("2100", "Minibar", "F&B", "Minibar"),

@@ -15,11 +15,24 @@ export type SiteInfo = {
 
 let cached: Promise<SiteInfo> | null = null
 
+function applyFavicon(href: string | null | undefined) {
+  if (!href) return
+  document.querySelectorAll("link[rel='icon'], link[rel='apple-touch-icon']").forEach((node) => node.remove())
+  const link = document.createElement("link")
+  link.rel = "icon"
+  link.href = href
+  document.head.appendChild(link)
+}
+
 export function getSiteInfo(): Promise<SiteInfo> {
   if (!cached) {
-    cached = call<SiteInfo>("kamra.public_api.site_info").catch(() => ({
-      demo_mode: false,
-    }))
+    cached = call<SiteInfo>("kamra.public_api.site_info")
+      .then((info) => {
+        applyFavicon(info.brand_logo)
+        if (info.brand_name) document.title = info.brand_name
+        return info
+      })
+      .catch(() => ({ demo_mode: false }))
   }
   return cached
 }

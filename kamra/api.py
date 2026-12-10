@@ -1589,8 +1589,17 @@ def add_folio_charge(folio: str, charge_type: str, description: str,
                      reservation: str | None = None):
 	_refuse_opening_balance(charge_type)
 	prop = frappe.db.get_value("Folio", folio, "property")
-	# check what the caller sent, before the hotel's own rules pick a rate
-	_check_charge_amount_and_tax(prop, amount, gst_rate)
+	# An extra room amount uses the stay's room tax (the room type's Tax %),
+	# including a rate the country pack does not offer on other charges.
+	if charge_type == "Extra Room":
+		_check_charge_amount_and_tax(prop, amount, 0)
+		stay = reservation or frappe.db.get_value("Folio", folio, "reservation")
+		if not stay:
+			frappe.throw(_("An extra room price is posted on a stay's folio."))
+		gst_rate = _room_type_tax(prop, stay)
+	else:
+		# check what the caller sent, before the hotel's own rules pick a rate
+		_check_charge_amount_and_tax(prop, amount, gst_rate)
 	from kamra.pricing import rates_include_tax
 	# the number on the form is what the guest pays when room prices already
 	# include tax; the bill still shows the tax taken out of that number
@@ -2085,6 +2094,23 @@ _FNB_WORDS = ("food", "dinner", "lunch", "breakfast", "meal", "restaurant",
               "kitchen", "buffet", "minibar", "mini bar")
 
 
+def _room_type_tax(property: str, reservation: str | None) -> float:
+	"""The stay's room tax: the room type's Tax %, or the country pack's
+	room tax when the type has none. Used for an extra room charge, which
+	is room revenue and is not limited to the pack's manual tax list."""
+	rt = None
+	if reservation:
+		rt = frappe.db.get_value("Reservation", reservation, "room_type")
+	pct = frappe.db.get_value("Room Type", rt, "tax_percent") if rt else None
+	if pct not in (None, ""):
+		return float(pct)
+	from kamra.localization import pack_for
+	pack = pack_for(property)
+	if hasattr(pack, "calculate_room_tax"):
+		return float(pack.calculate_room_tax(property, None, 0))
+	return 0.0
+
+
 def _check_charge_amount_and_tax(property: str, amount, gst_rate):
 	"""A posted charge is a positive amount taxed at one of the country
 	pack's rates. Reductions go through allowances and voids, not through a
@@ -2112,6 +2138,8 @@ def _resolve_charge_gst(property: str, charge_type: str, description: str,
 	(human or agent) cannot mis-tax it. Food & beverage uses the F&B rate from
 	the localization pack; alcohol its own rate; a taxi with no rate the
 	services rate; otherwise the given rate."""
+	if charge_type == "Extra Room":
+		return float(provided or 0)
 	text = f"{charge_type} {description}".lower()
 	if is_alcohol:
 		return float(provided) if provided else 18.0
@@ -4565,6 +4593,7 @@ def reservation_detail(reservation: str):
 		"status": res.status,
 		"source": res.source,
 		"channel": res.channel,
+		"commission_amount": float(res.get("commission_amount") or 0),
 		"booking_type": res.booking_type,
 		"property": res.property,
 		"check_in_date": res.check_in_date,
@@ -4593,9 +4622,12 @@ def reservation_detail(reservation: str):
 		              for o in (res.get("occupants") or [])],
 		"booked_check_out_date": str(res.get("booked_check_out_date") or "") or None,
 		"early_departure_reason": res.get("early_departure_reason"),
-		# the nightly rates confirmed at booking - what the folio bills
+		# the nightly rates confirmed at booking - what the folio bills.
+		# `price` is the figure the desk sees and can type (tax and the levy
+		# inside it when the property shows prices that way).
 		"night_rates": [
 			{"date": str(n.stay_date), "rate": float(n.rate or 0),
+			 "price": _shown_night_price(res.property, n.rate, n.gst_rate),
 			 "demand_premium_pct": float(n.demand_premium_pct or 0)}
 			for n in (res.get("night_rates") or [])],
 		"precheckin_status": res.precheckin_status,
@@ -6801,6 +6833,140 @@ def _amend_dates(doc, check_in_date: str, check_out_date: str,
 	return {"ok": True, "nights": doc.nights,
 	        "previous_amount": old_amount,
 	        "amount_after_tax": doc.amount_after_tax}
+
+
+def _shown_night_price(property: str, rate, gst) -> float:
+	"""The nightly figure the desk sees: the locked pre-tax rate put back
+	into the property's displayed price (tax and the levy inside it when
+	those settings are on), rounded to the 2 decimals a typed price keeps."""
+	from decimal import Decimal
+
+	from kamra.pricing import room_displayed_rate
+	shown = room_displayed_rate(property, rate or 0, gst or 0)
+	return float(shown.quantize(Decimal("0.01")))
+
+
+@frappe.whitelist(methods=["POST"])
+@require_perm("Rate Plan", "set_rates")
+def set_stay_night_rates(reservation: str, night_prices,
+                         confirm_price: int = 0):
+	"""Change the nightly room prices on a stay that is already booked.
+
+	Each figure is what the guest is shown for that night (tax and the levy
+	inside it when the property shows prices that way) - the same number a
+	new booking takes as ``night_prices``. A night left out keeps the price
+	it has now, so an OTA stay does not fall back to today's rate card.
+	A night already on the folio is corrected to the typed price (the old
+	amount is reversed and the new one posted). A night not yet posted
+	takes the new price at night audit. A voucher, a rate plan or an
+	agreed rate still owns the price and is refused. ``confirm_price=1``
+	is required when the stay total changes.
+	"""
+	from frappe.utils import date_diff
+
+	from kamra.pricing import normalize_night_prices, refuse_with_night_prices
+
+	doc = frappe.get_doc("Reservation", reservation)
+	assert_property_access(doc.property)
+	if doc.status not in ("Confirmed", "Checked In", "Requested"):
+		frappe.throw(_("Only an open stay can have its nightly prices changed."))
+	if date_diff(doc.check_out_date, doc.check_in_date) < 1:
+		frappe.throw(_("A day-use stay has no nightly prices to change."))
+	if doc.voucher:
+		refuse_with_night_prices(_("a voucher"))
+	if doc.rate_plan:
+		refuse_with_night_prices(_("a rate plan"))
+	if flt(doc.get("agreed_rate")):
+		refuse_with_night_prices(_("an agreed rate"))
+	typed = normalize_night_prices(night_prices, doc.check_in_date, doc.check_out_date)
+	if not typed:
+		frappe.throw(_("Enter the nightly prices to set."))
+	current = {
+		str(row.stay_date): _shown_night_price(doc.property, row.rate, row.gst_rate)
+		for row in (doc.get("night_rates") or [])
+	}
+	nights = date_diff(doc.check_out_date, doc.check_in_date)
+	stay = [str(add_days(doc.check_in_date, i)) for i in range(nights)]
+	missing = [d for d in stay if d not in typed and not current.get(d)]
+	if missing:
+		frappe.throw(_("Enter a price for {0}.").format(", ".join(missing)))
+	full = {d: (float(typed[d]) if d in typed else current[d]) for d in stay}
+	changed = {d: full[d] for d in stay
+	           if abs(full[d] - current.get(d, -1)) >= 0.01}
+	current_amount = float(doc.amount_after_tax or 0)
+	if not changed:
+		return {
+			"ok": True, "changed": False, "applied": False,
+			"needs_confirmation": False,
+			"current_amount": current_amount, "new_amount": current_amount,
+			"difference": 0.0,
+		}
+
+	for row in doc.get("night_rates") or []:
+		day = str(row.stay_date)
+		if day in full:
+			row.hand_price = full[day]
+	have = {str(row.stay_date) for row in (doc.get("night_rates") or [])}
+	for day, price in full.items():
+		if day not in have:
+			doc.append("night_rates", {
+				"stay_date": day, "rate": 0, "hand_price": price,
+				"gst_rate": 0, "meal_amount": 0, "demand_premium_pct": 0})
+	doc.auto_price = 0
+	doc.rate_lock_key = None
+	quote = doc.requote()
+	rows = doc.quote_night_rows(quote)
+	# The desk typed these prices. A night already on the folio is corrected
+	# to them (reversal + the new amount). A night not yet posted takes the
+	# new price when the night audit posts it.
+	hold = doc.hold_charged_nights(rows, correct=True)
+	new_amount = round(float(quote["amount_after_tax"]) + hold["base"] + hold["tax"], 2)
+	difference = round(new_amount - current_amount, 2)
+	needs = abs(difference) >= 0.01
+	charged = _charged_nights_summary(hold) if hold.get("nights") else None
+	preview = {
+		"ok": True, "changed": True, "applied": False,
+		"needs_confirmation": needs,
+		"current_amount": current_amount, "new_amount": new_amount,
+		"difference": difference, "charged_nights": charged,
+	}
+	if needs and not cint(confirm_price):
+		return preview
+
+	# Finance / Revenue may hold set_rates without write on Reservation.
+	# The gate is this endpoint. correct_charged_nights makes an already
+	# posted night follow the price just typed, instead of keeping the old line.
+	doc.flags.correct_charged_nights = True
+	doc.save(ignore_permissions=True)
+	from kamra.localization import money_text
+	from kamra.savings import log_action
+	from kamra.webhooks import emit_rate_overridden
+	listed = ", ".join(
+		f"{day} {money_text(doc.property, price)}"
+		for day, price in sorted(changed.items()))
+	doc.add_comment("Comment", _("Nightly prices changed: {0}.").format(
+		", ".join(f"{day} {price:,.2f}" for day, price in sorted(changed.items()))))
+	log_action(
+		"set_night_prices", "Reservation", doc.name, doc.property,
+		rationale=(f"Changed nightly prices on {doc.room_type} "
+		           f"{doc.check_in_date}→{doc.check_out_date}: {listed}; "
+		           f"total {money_text(doc.property, current_amount)} → "
+		           f"{money_text(doc.property, doc.amount_after_tax)}"))
+	emit_rate_overridden(doc.property, {
+		"scope": "night", "reservation": doc.name, "room_type": doc.room_type,
+		"room": doc.room, "start_date": str(doc.check_in_date),
+		"end_date": str(doc.check_out_date),
+		"nights": [{"date": day, "price": price}
+		           for day, price in sorted(changed.items())],
+		"previous_amount": round(current_amount, 2),
+		"amount_after_tax": round(float(doc.amount_after_tax or 0), 2),
+		"reason": None})
+	return {
+		**preview, "applied": True, "needs_confirmation": False,
+		"new_amount": float(doc.amount_after_tax or 0),
+		"difference": round(float(doc.amount_after_tax or 0) - current_amount, 2),
+		"amount_after_tax": float(doc.amount_after_tax or 0),
+	}
 
 
 @frappe.whitelist(methods=["POST"])

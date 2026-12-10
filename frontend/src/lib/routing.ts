@@ -1,5 +1,6 @@
-// The SPA is served at /kamra in production and at / by the Vite dev server.
-export const ROUTER_BASENAME = import.meta.env.PROD ? "/kamra" : "/"
+// The staff app is the site root in production and in the Vite dev server,
+// so the address bar is the host and port (http://sp.hostel:8000/).
+export const ROUTER_BASENAME = "/"
 
 // Prefix an in-app path with the basename for a full-page navigation
 // (window.location), which the router's own navigate() would otherwise add.

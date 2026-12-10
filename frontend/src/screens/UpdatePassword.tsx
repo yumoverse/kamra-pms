@@ -1,10 +1,10 @@
 /* Set a new password from a reset-email key (?key=), or change the current
    user's password when already signed in. Uses Frappe's update_password. */
 
-import { useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { serverError, updatePassword } from "../lib/api"
-import { asset } from "../lib/asset"
+import { getSiteInfo } from "../lib/siteInfo"
 import { useAuth } from "../lib/auth"
 import { useT, t as translate } from "../lib/i18n"
 import { Button } from "../components/ui/button"
@@ -73,7 +73,7 @@ export default function UpdatePassword() {
       setDone(true)
       await refresh()
       if (import.meta.env.PROD) {
-        window.location.assign("/kamra/")
+        window.location.assign("/")
       } else {
         navigate("/", { replace: true })
       }
@@ -188,6 +188,10 @@ export default function UpdatePassword() {
 }
 
 function Shell(props: { children: ReactNode }) {
+  const [brandLogo, setBrandLogo] = useState<string | null>(null)
+  useEffect(() => {
+    getSiteInfo().then((info) => setBrandLogo(info.brand_logo || null))
+  }, [])
   return (
     <div
       className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#f7f9fb] px-4"
@@ -195,9 +199,11 @@ function Shell(props: { children: ReactNode }) {
     >
       <div className="fixed inset-x-0 top-0 h-[5px] bg-[#1C3F38]" aria-hidden />
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-2">
-          <img src={asset("kamra-mark.svg")} alt="" className="size-16" />
-        </div>
+        {brandLogo ? (
+          <div className="mb-6 flex flex-col items-center">
+            <img src={brandLogo} alt="" className="size-16 object-contain" />
+          </div>
+        ) : null}
         <div className="rounded border border-[#E2E8F0] bg-white p-6">{props.children}</div>
       </div>
     </div>

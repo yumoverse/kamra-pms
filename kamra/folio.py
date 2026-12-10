@@ -273,8 +273,8 @@ def open_company_folio(reservation) -> str:
 # Alcohol is filtered out before any of this (target_folio), so no option can
 # bill liquor to a company.
 _ROOM_CHARGES = frozenset({
-	"Room", "Meal Plan", "Room Levy", "Early Check-in", "Late Checkout", "Early Departure",
-	"Cleaning Fee", "Extra Guests", "Discount", "Rate Adjustment",
+	"Room", "Extra Room", "Meal Plan", "Room Levy", "Early Check-in", "Late Checkout",
+	"Early Departure", "Cleaning Fee", "Extra Guests", "Discount", "Rate Adjustment",
 })
 COMPANY_BILLING_DEFAULTS = {
 	"Room and F&B (liquor to guest)": _ROOM_CHARGES | {"Food & Beverage"},

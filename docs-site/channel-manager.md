@@ -108,6 +108,18 @@ room is mapped as a private room, at the full-room price.
 Bookings that arrive are tagged **Hostelworld**. The same name is in
 **Booked via** when a booking is keyed in from the email.
 
+The price on the stay is the price the channel sold (or your rate card,
+when the channel sends no total), split across the nights. It does not
+move when you later change the room type's base price, so a stay booked
+while the rate was 250,000 keeps 250,000 on every night until you edit
+it. Open the reservation and change **Price each night** on the Room
+card. Hostelworld's commission is a separate amount: it is not taken off
+the room price. Set the default under **Revenue → Travel Agents**
+(type **OTA**, name **Hostelworld**, commission 15). **Revenue Reports
+→ Contribution analysis** shows it. To change what Hostelworld is
+offered on future dates, set the room type's base price or an
+**Absolute** season. That does not re-price stays already booked.
+
 ## No channel manager? Key it in from the email
 
 When an OTA booking reaches you only as an email, open **New booking**

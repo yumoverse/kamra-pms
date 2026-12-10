@@ -47,9 +47,11 @@ A folio opens by itself at check-in. Until it is settled it is a
 ## Post a charge
 
 1. Open the folio and scroll to **Post a charge**.
-2. Pick the charge type (**Food & Beverage**, **Minibar**, **Laundry**,
-   **Spa**, **Early Check-in**, **Late Checkout**, **Pet Charge**,
-   **Discount** or **Misc**).
+2. Pick the charge type (**Extra Room**, **Food & Beverage**, **Minibar**,
+   **Laundry**, **Spa**, **Early Check-in**, **Late Checkout**, **Pet Charge**,
+   **Discount** or **Misc**). **Extra Room** adds a room amount on top of
+   the nightly rate. Its tax is the room type's **Tax %**, not the list
+   used for other charges.
 3. Type a description and the amount before tax.
 4. Pick the tax rate. For food, drink and minibar charges there is no
    choice: the form shows the F&B rate from your country pack, for
@@ -60,9 +62,14 @@ A folio opens by itself at check-in. Until it is settled it is a
 
 ![The Post a charge and Record a payment cards under the bill: a minibar charge shows the fixed GST 5% F&B rate, with the allowance row below](/img/billing/post-charge.png)
 
-Room nights, meal plans and room levies are not posted by hand: the
-[night audit](/night-audit) posts them every night. Restaurant bills
-charged to a room arrive from the [POS](/fnb).
+The stay's nightly room prices are on the folio, under **Room price**,
+as soon as the folio exists. A Revenue Manager or Hotel Admin can change
+them there, or on the reservation's **Room** card under **Price each
+night**. A night already on the bill is corrected to the new price. A
+night not yet posted takes the new price when the [night
+audit](/night-audit) posts it. Meal plans and room levies are still
+posted by the night audit. Restaurant bills charged to a room arrive
+from the [POS](/fnb).
 
 ## Take a payment
 

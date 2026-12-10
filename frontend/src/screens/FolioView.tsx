@@ -1,13 +1,14 @@
 import { Fragment, useCallback, useEffect, useState } from "react"
 import { ArrowLeft, ArrowRightLeft, Printer, Trash2, X } from "lucide-react"
 import { Link, useNavigate, useParams } from "react-router-dom"
-import { call, getCurrentProperty, newIdempotencyKey } from "../lib/api"
+import { call, getCurrentProperty, newIdempotencyKey, reservationDetail, setStayNightRates, type ReservationDetail } from "../lib/api"
 import EditableNationality from "../components/EditableNationality"
 import LinkedRecords from "../components/LinkedRecords"
 import AllowanceRequests from "../components/AllowanceRequests"
 import FolioDiscount from "../components/FolioDiscount"
 import ChangeCompany from "../components/ChangeCompany"
-import { loadLocale, sellsAlcohol, taxRates, fmtAmount } from "../lib/money"
+import { loadLocale, sellsAlcohol, taxRates, fmtAmount, moneyDigits } from "../lib/money"
+import { maxPriceDigits, parsePrice } from "../lib/nightPrices"
 import { serverError } from "../lib/resource"
 import { useCashierAuth } from "../lib/cashierAuth"
 import { useAuth } from "../lib/auth"
@@ -181,6 +182,7 @@ interface InvoiceData {
 }
 
 const CHARGE_TYPES = [
+  "Extra Room",
   "Food & Beverage", "Minibar", "Laundry", "Spa", "Taxi",
   "Early Check-in", "Late Checkout", "Tours", "Discount", "Misc",
 ]
@@ -272,6 +274,127 @@ function VerifyTaxId({ taxId, name }: { taxId: string; name: string }) {
       </button>
       {res && <span className={`ml-1 text-xs ${res.ok ? "text-emerald-700" : "text-red-700"}`}>{translate(res.text)}</span>}
     </span>
+  )
+}
+
+/** The stay's nightly room prices, on the folio. Saving corrects a night
+ *  already on the bill and sets the price the night audit will post for
+ *  the rest. */
+function FolioRoomPrices({ reservation, onSaved }: { reservation: string; onSaved: () => void }) {
+  const { t } = useT()
+  const { allowed } = useAuth()
+  const can = allowed("Rate Plan", "set_rates", [
+    "Revenue Manager", "Hotel Admin", "System Manager", "Administrator",
+  ])
+  const [stay, setStay] = useState<ReservationDetail | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [dirty, setDirty] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const digits = maxPriceDigits(moneyDigits())
+
+  const loadStay = useCallback(() => {
+    reservationDetail(reservation).then((d) => {
+      setStay(d)
+      const next: Record<string, string> = {}
+      for (const n of d.night_rates ?? []) next[n.date] = String(Number((n.price ?? n.rate).toFixed(digits)))
+      setDrafts(next)
+      setDirty(false)
+    }).catch((e) => setErr(serverError(e)))
+  }, [reservation, digits])
+
+  useEffect(() => { loadStay() }, [loadStay])
+
+  const nights = stay?.night_rates ?? []
+  const open = stay && ["Confirmed", "Checked In", "Requested"].includes(stay.status)
+  if (!stay || nights.length === 0 || stay.check_in_date === stay.check_out_date) return null
+  const booked = stay
+
+  async function save() {
+    const prices = nights.map((n) => {
+      const price = parsePrice(drafts[n.date] ?? "", digits)
+      return price === null ? null : { date: n.date, price }
+    })
+    if (prices.some((p) => p === null)) {
+      setErr(t("Enter a price above zero for every night."))
+      return
+    }
+    setBusy(true)
+    setErr(null)
+    try {
+      const typed = prices.flatMap((p) => (p ? [p] : []))
+      let result = await setStayNightRates(booked.name, typed)
+      if (!result.changed) {
+        setDirty(false)
+        return
+      }
+      if (result.needs_confirmation) {
+        const corrected = result.charged_nights?.nights?.some((n) => n.action === "corrected")
+          ? ` ${t("Nights already on the folio are corrected to these prices.")}`
+          : ""
+        const ok = window.confirm(
+          t("New prices change this stay from {from} to {to}.", {
+            from: inr(result.current_amount),
+            to: inr(result.new_amount),
+          }) + corrected,
+        )
+        if (!ok) return
+        await setStayNightRates(booked.name, typed, 1)
+      }
+      setDirty(false)
+      loadStay()
+      onSaved()
+    } catch (e) {
+      setErr(serverError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="mt-4 print:hidden">
+      <CardHeader>
+        <CardTitle>{t("Room price")}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <p className="text-xs text-zinc-500">
+          {t("These are the room prices for this stay. A night not yet on the bill is posted at this price by the night audit.")}
+        </p>
+        <ul className="space-y-1">
+          {nights.map((n) => (
+            <li key={n.date} className="flex items-center justify-between gap-2 text-sm">
+              <span className="text-zinc-500 tabular-nums">{n.date}</span>
+              {can && open && !booked.rate_plan ? (
+                <span className="inline-flex items-center gap-1">
+                  <span className="text-zinc-400">{cur()}</span>
+                  <input
+                    inputMode="decimal"
+                    aria-label={t("Price for {d}", { d: n.date })}
+                    className="w-28 rounded-md border border-zinc-300 px-2 py-1 text-right tabular-nums"
+                    value={drafts[n.date] ?? ""}
+                    onChange={(e) => {
+                      setDirty(true)
+                      setDrafts((prev) => ({ ...prev, [n.date]: e.target.value }))
+                    }}
+                  />
+                </span>
+              ) : (
+                <span className="tabular-nums">{cur()}{inr(n.price ?? n.rate)}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+        {booked.rate_plan && (
+          <p className="text-xs text-zinc-400">{t("A rate plan sets this stay's price, so these nights cannot be typed by hand.")}</p>
+        )}
+        {err && <p className="text-xs text-rose-700">{translate(err)}</p>}
+        {can && open && !booked.rate_plan && (
+          <Button type="button" disabled={busy || !dirty} onClick={() => void save()}>
+            {busy ? t("Saving…") : t("Save nightly prices")}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -1484,6 +1607,8 @@ export default function FolioView() {
         </CardContent>
       </Card>
 
+      {stayRes && <FolioRoomPrices reservation={stayRes} onSaved={load} />}
+
       {open && (
         <div className="mt-4 grid gap-4 md:grid-cols-2 print:hidden">
           <Card>
@@ -1525,7 +1650,11 @@ export default function FolioView() {
                   </span>
                 )}
               </label>
-              {noTax ? null : fixedRate !== null ? (
+              {charge.charge_type === "Extra Room" ? (
+                <span className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm text-zinc-600">
+                  {t("Room type tax")}
+                </span>
+              ) : noTax ? null : fixedRate !== null ? (
                 /* the server taxes food & beverage at the pack's F&B rate
                    whatever is picked (_resolve_charge_gst) - show that rate
                    rather than offer a choice that would be ignored */

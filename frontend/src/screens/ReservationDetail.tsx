@@ -25,9 +25,11 @@ import {
   promoteWaitlist,
   reservationDetail,
   setLateArrival,
+  setStayNightRates,
   verifyPrecheckin,
   type ReservationDetail as Detail,
 } from "../lib/api"
+import { useAuth } from "../lib/auth"
 import { IdDocumentField } from "../components/IdDocumentField"
 import { serverError, updateResource, type Row } from "../lib/resource"
 import { Badge } from "../components/ui/badge"
@@ -43,7 +45,8 @@ import RoomChangeDialog from "../components/RoomChangeDialog"
 import CheckOutDialog from "../components/CheckOutDialog"
 import CheckInDialog from "../components/CheckInDialog"
 import StayInstructions from "../components/StayInstructions"
-import { cur, moneyLocale } from "../lib/money"
+import { cur, moneyDigits, moneyLocale } from "../lib/money"
+import { maxPriceDigits, parsePrice } from "../lib/nightPrices"
 import { t as translate, useUILanguage } from "../lib/i18n"
 
 const inr = (n: number) =>
@@ -171,6 +174,148 @@ function IdentityCard({ d, reload }: { d: Detail; reload: () => void }) {
         </p>
       )}
     </Card>
+  )
+}
+
+const shownNight = (n: { rate: number; price?: number }) => n.price ?? n.rate
+
+/** Nightly room prices on a stay already booked. A Revenue Manager or Hotel
+ *  Admin can change them; a night left blank on save keeps its price. */
+function NightPricesEditor({ d, reload }: { d: Detail; reload: () => void }) {
+  useUILanguage()
+  const { allowed } = useAuth()
+  const can = allowed("Rate Plan", "set_rates", [
+    "Revenue Manager", "Hotel Admin", "System Manager", "Administrator",
+  ])
+  const nights = d.night_rates ?? []
+  const open = d.status === "Confirmed" || d.status === "Checked In" || d.status === "Requested"
+  const signature = nights.map((n) => `${n.date}:${shownNight(n)}`).join("|")
+  const digits = maxPriceDigits(moneyDigits())
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [dirty, setDirty] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (dirty) return
+    const next: Record<string, string> = {}
+    for (const n of nights) next[n.date] = String(Number(shownNight(n).toFixed(digits)))
+    setDrafts(next)
+  }, [signature, dirty, digits]) // eslint-disable-line react-hooks/exhaustive-deps -- reseeds from signature
+
+  if (!can || !open || nights.length === 0 || d.check_in_date === d.check_out_date) return null
+
+  async function save() {
+    const prices = nights.map((n) => {
+      const price = parsePrice(drafts[n.date] ?? "", digits)
+      return price === null ? null : { date: n.date, price }
+    })
+    if (prices.some((p) => p === null)) {
+      setErr(translate("Enter a price above zero for every night."))
+      return
+    }
+    setBusy(true)
+    setErr(null)
+    try {
+      const typed = prices.flatMap((p) => (p ? [p] : []))
+      let result = await setStayNightRates(d.name, typed)
+      if (!result.changed) {
+        setDirty(false)
+        return
+      }
+      if (result.needs_confirmation) {
+        const charged = result.charged_nights?.nights?.some((n) => n.action === "corrected")
+          ? ` ${translate("Nights already on the folio are corrected to these prices.")}`
+          : ""
+        const ok = window.confirm(
+          translate("New prices change this stay from {from} to {to}.", {
+            from: inr(result.current_amount),
+            to: inr(result.new_amount),
+          }) + charged,
+        )
+        if (!ok) return
+        result = await setStayNightRates(d.name, typed, 1)
+      }
+      setDirty(false)
+      reload()
+    } catch (e) {
+      setErr(serverError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 space-y-2 border-t border-zinc-100 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-zinc-400">{translate("Price each night")}</span>
+        <label className="flex items-center gap-1 text-xs text-zinc-500">
+          {translate("Every night")}
+          <input
+            inputMode="decimal"
+            aria-label={translate("Price for every night")}
+            className="w-24 rounded-md border border-zinc-300 px-2 py-1 text-right tabular-nums"
+            onChange={(e) => {
+              const text = e.target.value
+              setDirty(true)
+              setDrafts((prev) => {
+                const next = { ...prev }
+                for (const n of nights) next[n.date] = text
+                return next
+              })
+            }}
+          />
+        </label>
+      </div>
+      <ul className="space-y-1">
+        {nights.map((n) => {
+          const bad = (drafts[n.date] ?? "").trim() !== "" && parsePrice(drafts[n.date] ?? "", digits) === null
+          return (
+            <li key={n.date} className="flex items-center justify-between gap-2 text-sm">
+              <span className="text-zinc-500 tabular-nums">{n.date}</span>
+              <span className="inline-flex items-center gap-1">
+                <span className="text-zinc-400">{cur()}</span>
+                <input
+                  inputMode="decimal"
+                  aria-label={translate("Price for {d}", { d: n.date })}
+                  aria-invalid={bad}
+                  className={`w-28 rounded-md border px-2 py-1 text-right tabular-nums ${bad ? "border-rose-400" : "border-zinc-300"}`}
+                  value={drafts[n.date] ?? ""}
+                  onChange={(e) => {
+                    setDirty(true)
+                    setDrafts((prev) => ({ ...prev, [n.date]: e.target.value }))
+                  }}
+                />
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {d.channel && Number(d.commission_amount) > 0 && (
+        <p className="text-xs text-zinc-500">
+          {translate("{channel} commission on this stay is {amount}. It stays separate from these room prices.", {
+            channel: d.channel,
+            amount: inr(d.commission_amount ?? 0),
+          })}
+        </p>
+      )}
+      {d.channel && !(Number(d.commission_amount) > 0) && (
+        <p className="text-xs text-zinc-500">
+          {translate("{channel} commission is not taken off these room prices. Set it under Travel Agents, or type the price you want on each night.", {
+            channel: d.channel,
+          })}
+        </p>
+      )}
+      {d.rate_plan && (
+        <p className="text-xs text-zinc-400">{translate("A rate plan sets this stay's price, so these nights cannot be typed by hand.")}</p>
+      )}
+      {err && (
+        <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{translate(err)}</p>
+      )}
+      <Button type="button" disabled={busy || !dirty || Boolean(d.rate_plan)} onClick={save}>
+        {busy ? translate("Saving…") : translate("Save nightly prices")}
+      </Button>
+    </div>
   )
 }
 
@@ -490,10 +635,10 @@ export default function ReservationDetail({
               <Field
                 label={translate("Confirmed rate / night")}
                 value={
-                  new Set(d.night_rates.map((n) => n.rate)).size === 1
-                    ? inr(d.night_rates[0].rate)
-                    : `${inr(Math.min(...d.night_rates.map((n) => n.rate)))}-${inr(
-                        Math.max(...d.night_rates.map((n) => n.rate)),
+                  new Set(d.night_rates.map(shownNight)).size === 1
+                    ? inr(shownNight(d.night_rates[0]))
+                    : `${inr(Math.min(...d.night_rates.map(shownNight)))}-${inr(
+                        Math.max(...d.night_rates.map(shownNight)),
                       )}`
                 }
               />
@@ -553,6 +698,7 @@ export default function ReservationDetail({
           {!d.room && d.status === "Confirmed" && (
             <p className="mt-2 text-xs text-amber-600">{translate("No room assigned yet - use Assign room above before check-in.")}</p>
           )}
+          <NightPricesEditor d={d} reload={refresh} />
         </Card>
 
         {/* guest - connected to the journey */}

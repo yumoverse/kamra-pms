@@ -185,7 +185,7 @@ export const APPS: AppDef[] = [
       { to: "/laundry", label: "Laundry", icon: Shirt },
       { to: "/lost-found", label: "Lost & Found", icon: PackageSearch },
       { to: "/reports", label: "Reports", icon: ChartLine },
-      { href: "/kamra/hk", label: "Phone App", icon: Smartphone },
+      { href: "/hk", label: "Phone App", icon: Smartphone },
       { to: "/settings/housekeeping", label: "Settings", icon: SettingsIcon,
         roles: ["Housekeeping Supervisor", "Hotel Admin", "System Manager", "Administrator"] },
     ],
@@ -484,6 +484,7 @@ const HIDDEN_NAV_TARGETS = new Set([
   "/groups",
   "/whatsapp",
   "/kamra/hk",
+  "/hk",
 ])
 
 /** Route prefixes that bounce home, including screens that have no sidebar entry. */

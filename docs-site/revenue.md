@@ -38,6 +38,13 @@ Then, for the whole stay:
 
 Once a booking is confirmed, its nightly rates are locked. A later season,
 rate change or demand premium never changes what a confirmed guest pays.
+A Revenue Manager or Hotel Admin can still change those prices on the
+stay: open the reservation and edit **Price each night** on the Room
+card, or open the folio and edit **Room price**, then confirm the new
+total. A night you leave out keeps its price. A night already on the
+folio is corrected to the price you type. A voucher, a rate plan or an
+agreed group rate still owns the price, so those stays cannot be typed
+night by night.
 
 ## See the rate for any date
 

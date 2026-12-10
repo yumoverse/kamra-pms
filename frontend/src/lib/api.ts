@@ -1857,6 +1857,8 @@ export interface ReservationDetail {
   status: string
   source: string | null
   channel: string | null
+  /** OTA or travel-agent commission recorded on the stay. Not taken off the room price. */
+  commission_amount?: number
   booking_type: string | null
   property: string
   check_in_date: string
@@ -1880,8 +1882,9 @@ export interface ReservationDetail {
   /** Set when an early check-out shortened the stay */
   booked_check_out_date?: string | null
   early_departure_reason?: string | null
-  /** Room rate confirmed per night at booking - what the folio bills. */
-  night_rates?: { date: string; rate: number; demand_premium_pct: number }[]
+  /** Room rate confirmed per night at booking. `rate` is what the folio
+   *  bills before tax; `price` is the figure the desk sees and can edit. */
+  night_rates?: { date: string; rate: number; price?: number; demand_premium_pct: number }[]
   precheckin_status: string | null
   precheckin_token: string | null
   amount_after_tax: number
@@ -2042,6 +2045,36 @@ export async function amendStayConfirmed(
   if (p.needs_confirmation && !ask(p)) return null
   return amendStay(reservation, check_in_date, check_out_date, p.needs_confirmation ? 1 : 0)
 }
+
+export interface StayNightRatesResult {
+  ok: boolean
+  changed: boolean
+  applied: boolean
+  needs_confirmation: boolean
+  current_amount: number
+  new_amount: number
+  difference: number
+  amount_after_tax?: number
+  charged_nights?: {
+    policy: string
+    nights: { date: string; charged: number; new: number; action: string }[]
+    kept_difference: number
+    credit_total: number
+  } | null
+}
+
+/** Replace nightly room prices on a stay already booked. A night left out
+ *  keeps its price. confirm_price=1 writes a change that moves the total. */
+export const setStayNightRates = (
+  reservation: string,
+  night_prices: NightPrice[],
+  confirm_price = 0,
+) =>
+  call<StayNightRatesResult>("kamra.api.set_stay_night_rates", {
+    reservation,
+    night_prices,
+    confirm_price,
+  })
 
 export const setLateArrival = (reservation: string, late_arrival: boolean, eta?: string) =>
   call<{ ok: boolean }>("kamra.api.set_late_arrival", {

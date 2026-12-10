@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 
 import { login, requestPasswordReset, serverError } from "../lib/api"
-import { asset } from "../lib/asset"
 import { Button } from "../components/ui/button"
 import { getSiteInfo, versionLabel } from "../lib/siteInfo"
 import { getLang, setLang, type Lang } from "../lib/dir"
@@ -34,6 +33,7 @@ export default function Login(props: { onSuccess: () => void }) {
   // Demo accounts only exist on the seeded demo site; hide them elsewhere.
   const [demoMode, setDemoMode] = useState(false)
   const [version, setVersion] = useState<string | null>(null)
+  const [brandLogo, setBrandLogo] = useState<string | null>(null)
   const [langState, setLangState] = useState<Lang>(lang || getLang())
 
   useEffect(() => {
@@ -44,6 +44,7 @@ export default function Login(props: { onSuccess: () => void }) {
     getSiteInfo().then((info) => {
       setDemoMode(Boolean(info.demo_mode))
       setVersion(versionLabel(info))
+      setBrandLogo(info.brand_logo || null)
     })
   }, [])
 
@@ -92,7 +93,9 @@ export default function Login(props: { onSuccess: () => void }) {
           </p>
         )}
         <div className="mb-6 flex flex-col items-center gap-2">
-          <img src={asset("kamra-mark.svg")} alt="" className="size-16" />
+          {brandLogo ? (
+            <img src={brandLogo} alt="" className="size-16 object-contain" />
+          ) : null}
           <label className="mt-1 flex items-center gap-2 text-xs text-[#6f7a71]">
             <span>{t("Language")}</span>
             <select

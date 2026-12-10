@@ -106,6 +106,7 @@ SAC_CODES = {
 	"Tours": "999799",             # other recreational services
 	"Meal Plan": "996311",         # bundled into the accommodation supply
 	"Extra Guests": "996311",      # extra beds in a let unit, same supply
+	"Extra Room": "996311",        # an extra room amount on the same supply
 	"Rate Adjustment": "996311",   # a later change to a night's room rate
 	"Food & Beverage": "996331",   # restaurant / outdoor catering
 	"Minibar": "996331",

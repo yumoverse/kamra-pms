@@ -27,7 +27,13 @@ export default defineConfig(({ command }) => ({
   server: {
     // Defaults preserved; override with env when the standard ports are taken
     // (e.g. KAMRA_DEV_PORT=5174 KAMRA_API_TARGET=http://localhost:8080).
+    // Listen on IPv4 too. `sp.hostel` resolves to 127.0.0.1, while the
+    // default Vite bind is IPv6 localhost only.
+    host: true,
     port: Number(process.env.KAMRA_DEV_PORT) || 5173,
+    // Local hostel name. Add `127.0.0.1 sp.hostel` to the hosts file, then
+    // open http://sp.hostel:5173/ . `*.localhost` is allowed by Vite already.
+    allowedHosts: ["sp.hostel"],
     proxy: {
       "/api": {
         target: process.env.KAMRA_API_TARGET || "http://localhost:8000",
