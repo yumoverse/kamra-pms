@@ -1471,8 +1471,9 @@ night audit must not turn walk-ins away); a future stay is a normal
 booking, not a walk-in.
 
 An OTA guest who books and arrives the same day is a walk-in booked
-via that site: booked_via / ota_ref / ota_total / ota_commission_pct
-work as in create_booking (the stay's source is then OTA). night_prices
+via that site: booked_via / ota_ref / ota_total / ota_commission_pct /
+ota_commission_amount work as in create_booking (the stay's source is
+then OTA). night_prices
 books nights at the desk's own prices, as in create_booking.
 
 | Param | Required | Default |
@@ -1509,6 +1510,7 @@ books nights at the desk's own prices, as in create_booking.
 | `ota_ref` | no | `None` |
 | `ota_total` | no | `0` |
 | `ota_commission_pct` | no | `None` |
+| `ota_commission_amount` | no | `None` |
 | `night_prices` | no | `None` |
 
 ### `kamra.api.upload_occupant_id`
@@ -1969,7 +1971,7 @@ the property's rate-change policy keeps them or credits them
 
 ### `kamra.api.set_stay_night_rates`
 
-**POST** · permission: `Rate Plan: set_rates` · default roles: `System Manager`, `Hotel Admin`, `Revenue Manager`, `Kamra Agent`
+**POST** · permission: `Reservation: edit_stay_price` · default roles: `System Manager`, `Hotel Admin`, `Front Desk`, `Finance`, `Revenue Manager`, `Housekeeping`, `Housekeeping Supervisor`, `Night Auditor`, `Kamra Agent`
 
 Change the nightly room prices on a stay that is already booked.
 
@@ -2100,6 +2102,16 @@ each typed night is locked in night_rates and logged. Only a Revenue
 Manager or Hotel Admin may; a voucher, rate plan, company plan, OTA
 total or group block rate with typed nights is refused.
 
+An OTA booking keyed from the channel's email can pass
+`ota_commission_amount`: the currency the channel keeps. The stay is
+still billed at `ota_total` (what the guest paid). For Hostelworld that
+is the guest's payment minus what the hostel receives (324000 paid,
+226800 to the hostel, so Hostelworld keeps 97200). It wins over
+`ota_commission_pct` and the site's default percent, including 0. A
+negative amount, or one larger than `ota_total`, is refused.
+Booking.com and Hostelworld also require `ota_ref` (the number in
+the channel email); a booking without it is refused.
+
 | Param | Required | Default |
 | --- | --- | --- |
 | `property` | yes |  |
@@ -2145,6 +2157,7 @@ total or group block rate with typed nights is refused.
 | `ota_ref` | no | `None` |
 | `ota_total` | no | `0` |
 | `ota_commission_pct` | no | `None` |
+| `ota_commission_amount` | no | `None` |
 | `marketing_consent` | no | `0` |
 | `market_segment` | no | `None` |
 | `night_prices` | no | `None` |
@@ -2203,7 +2216,9 @@ made is the main room. Pass neither to keep a plain group.
 Booked via an OTA (see create_booking): every room carries the site and
 the one OTA reference, and the sold total (`ota_total`, tax included) is
 split across the rooms in proportion to their rate-card prices, each
-room locked to its share.
+room locked to its share. `ota_commission_amount` is what the channel
+keeps on the whole booking and is split the same way. Booking.com and
+Hostelworld require `ota_ref` before the group is created.
 
 | Param | Required | Default |
 | --- | --- | --- |
@@ -2221,6 +2236,7 @@ room locked to its share.
 | `ota_ref` | no | `None` |
 | `ota_total` | no | `0` |
 | `ota_commission_pct` | no | `None` |
+| `ota_commission_amount` | no | `None` |
 | `group_type` | no | `None` |
 | `master_index` | no | `None` |
 | `master_pays` | no | `None` |
@@ -2780,8 +2796,8 @@ The digital menu for an outlet: available items grouped by category.
 **GET/POST** · permission: `POS Order: take_orders` · default roles: `System Manager`, `Hotel Admin`, `Front Desk`, `Finance`, `Kamra Agent`, `F&B Manager`
 
 Rooms with a checked-in guest, for the till's room picker: only these
-can take a room charge. "101 · Guest Name". `room_charges_allowed` is the
-check-in's decision; a blocked room is shown but cannot be charged.
+can take a room charge. "101 · Guest Name". Every in-house room can take
+extras (`room_charges_allowed` is always 1).
 
 | Param | Required | Default |
 | --- | --- | --- |
@@ -3407,12 +3423,11 @@ customer off the bill. A room bill is always for its in-house guest.
 **GET/POST** · permission: `POS Order: take_orders` · default roles: `System Manager`, `Hotel Admin`, `Front Desk`, `Finance`, `Kamra Agent`, `F&B Manager`
 
 Who a bill is for, without leaving the till. For a room bill: the
-in-house guest, room, stay dates and whether the stay can take room
-charges (the check-in's decision, which posting also enforces). For a
-walk-in: the attached guest profile. Either way: VIP, the guest's notes
-(preferences, allergies), the bill's allergy note, and their past bills
-at this outlet. Pass `order`, or `guest` / `room` for a bill not created
-yet.
+in-house guest, room and stay dates. Every in-house stay can take extras.
+For a walk-in: the attached guest profile. Either way: VIP, the guest's
+notes (preferences, allergies), the bill's allergy note, and their past
+bills at this outlet. Pass `order`, or `guest` / `room` for a bill not
+created yet.
 
 | Param | Required | Default |
 | --- | --- | --- |
@@ -7642,6 +7657,9 @@ The desk confirms who pays (OTA, guest, company, group).
 | `reservation` | yes |  |
 | `payer` | yes |  |
 | `note` | no | `None` |
+| `mode` | no | `None` |
+| `card_network` | no | `None` |
+| `card_last4` | no | `None` |
 
 ### `kamra.checkin.assign_checkin_room`
 
@@ -7705,9 +7723,8 @@ airport drop) to the stay, by the hotel's tax rules and billing rules.
 
 **POST** · permission: `Reservation: set_room_charges` · default roles: `System Manager`, `Hotel Admin`, `Front Desk`, `Finance`, `Night Auditor`
 
-May the guest charge outlets, laundry and minibar to the room? POS,
-laundry and minibar postings check this flag. Changeable later in the
-stay by the desk or finance (logged).
+Every folio can take outlet, laundry and minibar extras. The check-in
+no longer asks, and a request to block is ignored (logged as allowed).
 
 | Param | Required | Default |
 | --- | --- | --- |

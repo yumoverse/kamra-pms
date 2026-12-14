@@ -28,7 +28,7 @@ const CATEGORIES = [
 ]
 const PRIORITIES = ["Low", "Medium", "High", "Urgent"]
 const CHARGE_TYPES = [
-  "Food & Beverage", "Minibar", "Laundry", "Spa", "Taxi",
+  "Food & Beverage", "Towel", "Laundry", "Spa", "Taxi",
   "Early Check-in", "Late Checkout", "Tours", "Misc",
 ]
 
@@ -405,7 +405,7 @@ export function StayBilling({ d, onChanged }: { d: RoomDetail; onChanged: () => 
             {t("Type")}
             <select
               value={charge.charge_type}
-              onChange={(e) => setCharge({ ...charge, charge_type: e.target.value })}
+              onChange={(e) => setCharge({ ...charge, charge_type: e.target.value, gst_rate: "0" })}
               className={cn(inputCls, "mt-1")}
             >
               {CHARGE_TYPES.map((c) => (
@@ -462,7 +462,7 @@ export function StayBilling({ d, onChanged }: { d: RoomDetail; onChanged: () => 
           {t("Alcohol")}
         </label>)}
         <p className="text-xs text-zinc-400">
-          {t("The hotel's billing rules pick the folio, and food and drink take the hotel's food tax rate.")}
+          {t("The hotel's billing rules pick the folio. Tax starts at 0%. Change it if this extra is taxed.")}
         </p>
         <Button
           className="min-h-11 px-4"
@@ -475,9 +475,10 @@ export function StayBilling({ d, onChanged }: { d: RoomDetail; onChanged: () => 
                 description: charge.description.trim(),
                 amount: Number(charge.amount),
                 gst_rate: Number(charge.gst_rate),
+                use_given_tax: 1,
                 is_alcohol: charge.is_alcohol ? 1 : 0,
               })
-              setCharge({ ...charge, description: "", amount: "", is_alcohol: false })
+              setCharge({ ...charge, description: "", amount: "", gst_rate: "0", is_alcohol: false })
             }, t("Charge posted."))
           }
         >

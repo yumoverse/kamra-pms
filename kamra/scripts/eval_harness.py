@@ -8770,11 +8770,15 @@ def t336():
 	assert past["days_elapsed"] == past["total_days"] == 29, past
 
 
-def _settle_stay(number, phone, ci="2037-03-01", co="2037-03-03"):
-	"""An in-house stay in its own room whose nights are NOT posted yet:
-	check-out (and the settlement preview) has to post them first."""
+def _settle_stay(number, phone, ci=None, co=None):
+	"""An in-house stay in its own room whose slept night is NOT posted yet.
+
+	Arrival is yesterday, departure tomorrow: check-out posts yesterday and
+	leaves tonight off the bill, same as the folio the desk is looking at."""
+	ci = ci or add_days(nowdate(), -1)
+	co = co or add_days(nowdate(), 1)
 	g = _guest(f"Eval Settle {number}", phone)
-	res = _res(g, ci, co, _dep_room(number))
+	res = _res(g, ci, co, _dep_room(number), allow_past=1)
 	res.status = "Checked In"
 	res.save(ignore_permissions=True)
 	folio = frappe.db.get_value(
@@ -9039,9 +9043,9 @@ def t350():
 		# room assigned → ready even while soft-required steps are open
 		assert r["ready"] is True and not r["missing_required"], r
 		backfill = {m["step"] for m in r["pending_backfill"]}
-		# India pack: registration card is soft-required by default
-		assert {"guest_ids", "billing_check", "room_charges",
-		        "registration_card"} <= backfill, backfill
+		assert {"guest_ids", "billing_check"} <= backfill, backfill
+		assert "registration_card" not in backfill, backfill
+		assert "room_charges" not in backfill, backfill
 		dep = next(s for s in r["steps"] if s["step"] == "security_deposit")
 		assert dep["applies"] == 0, dep
 
@@ -9103,34 +9107,27 @@ def t351():
 	assert res.room == room2 and res.room_assigned_by == "Administrator", res.room_assigned_by
 
 
-@check("guided check-in: 'no charges to the room' is enforced by POS, the POS interface, laundry and minibar")
+@check("guided check-in: every folio can take extras; a stored block is ignored")
 def t352():
 	from kamra import checkin as ci
-	from kamra.api import check_in, hk_post_consumable
-	from kamra.laundry import request_pickup
-	from kamra.pos import RoomChargesBlocked, _in_house_stay
-	from kamra.pos_interface import pos_post_room_charge
+	from kamra.api import check_in
+	from kamra.pos import _in_house_stay
 
 	room = _ci_room("G342")
 	res = _ci_stay("Eval NoPost", "+91 70034 20001", room=room)
 	check_in(res.name)  # gate off: only the flag is under test here
+	assert "room_charges" not in {s["step_key"] for s in ci.checkin_steps(P)}
 	assert _in_house_stay(P, room, None)[1] == res.name
 	with _as_user(FD):
 		ci.set_room_charges(res.name, 0, reason="OTA prepaid, no card")
-	assert frappe.db.get_value("Reservation", res.name, "room_charges_allowed") == 0
-	_refused(_in_house_stay, P, room, None, exc=RoomChargesBlocked)
-	_refused(_in_house_stay, P, None, res.name, exc=RoomChargesBlocked)
-	_refused(pos_post_room_charge, P, "EVAL-T342-1", 120, "Bar check 1",
-	         room="G342", exc=RoomChargesBlocked)
-	assert not frappe.db.exists("External POS Charge", {"ticket_id": "EVAL-T342-1"})
-	_refused(hk_post_consumable, room, "Minibar", "Water", 50, exc=RoomChargesBlocked)
-	_refused(request_pickup, P, room, exc=RoomChargesBlocked)
-	with _as_user(FD):
-		ci.set_room_charges(res.name, 1)
+	assert frappe.db.get_value("Reservation", res.name, "room_charges_allowed") == 1
+	# a flag left at 0 by an older stay still does not block posting
+	frappe.db.set_value("Reservation", res.name, "room_charges_allowed", 0)
 	assert _in_house_stay(P, room, None)[1] == res.name
+	assert _in_house_stay(P, None, res.name)[1] == res.name
 
 
-@check("guided check-in: property SOP sets what is required; GRC default follows the pack; deposit step when a policy is set")
+@check("guided check-in: property SOP sets what is required; registration card is not a step; deposit step when a policy is set")
 def t353():
 	from kamra import checkin as ci
 	from kamra.api import check_in
@@ -9141,19 +9138,24 @@ def t353():
 	assert registration_card_required(pack_for_country("India")) is True
 	assert registration_card_required(pack_for_country("United Arab Emirates")) is False
 
-	# the property makes the registration card required
+	# an older SOP can still list the registration card as required; check-in
+	# does not ask it, and the room stays required even if the SOP clears it
 	meta, original = _template_steps(P, "checkin")
-	steps = original
-	assert any(s["step_key"] == "registration_card" and s["is_blocking"] for s in original), \
-		"India property: registration card should be required by default"
 	assert meta.get("name"), "check-in SOP template was not seeded"
-	steps = [{**s, "is_blocking": 1 if s["step_key"] == "registration_card" else s["is_blocking"]}
-	         for s in steps]
-	# making the room optional is ignored: no room, no check-in
+	steps = [s for s in original if s["step_key"] != "registration_card"]
+	steps.append({
+		"step_key": "registration_card", "step_type": "action",
+		"title": "Registration card",
+		"instruction": "Show or print the registration card and have the guest sign it.",
+		"prompt_to_guest": "", "is_blocking": 1, "sequence": 50,
+	})
 	steps = [{**s, "is_blocking": 0} if s["step_key"] == "assign_room" else s for s in steps]
 	save_sop_template(name=meta["name"], steps=steps)
+	keys = {s["step_key"] for s in ci.checkin_steps(P)}
+	assert "registration_card" not in keys, keys
+	assert "room_charges" not in keys, keys
 	required = {s["step_key"] for s in ci.checkin_steps(P) if s["is_blocking"]}
-	assert {"registration_card", "assign_room"} <= required, required
+	assert "assign_room" in required, required
 
 	was_deposit = frappe.db.get_value("Property", P, "security_deposit_amount")
 	frappe.db.set_value("Property", P, {"security_deposit_amount": 500, "deposit_pct": 0})
@@ -9166,11 +9168,11 @@ def t353():
 			ci.complete_checkin_step(res.name, "guest_ids")
 			ci.confirm_billing(res.name, "Guest")
 			ci.set_room_charges(res.name, 1)
-			# soft: deposit + GRC open → check_in still allowed, listed as backfill
+			# soft: deposit open → check_in still allowed, listed as backfill
 			ready = ci.check_in_readiness(res.name)
 			assert ready["ready"] is True
-			assert {"security_deposit", "registration_card"} <= {
-				m["step"] for m in ready["pending_backfill"]}, ready
+			assert "security_deposit" in {m["step"] for m in ready["pending_backfill"]}, ready
+			assert "registration_card" not in {m["step"] for m in ready["pending_backfill"]}
 			_refused(ci.complete_checkin_step, res.name, "security_deposit",
 			         contains="security deposit")
 			waive_deposit(res.name, "Regular guest")
@@ -9262,8 +9264,8 @@ def t355():
 		assert res.room_assigned_by == FD
 		ready = ci.check_in_readiness(res.name)
 		assert ready["ready"] is True and not ready["missing_required"]
-		assert {"room_charges", "registration_card"} <= {
-			m["step"] for m in ready["pending_backfill"]}, ready
+		assert "registration_card" not in {m["step"] for m in ready["pending_backfill"]}
+		assert "room_charges" not in {m["step"] for m in ready["pending_backfill"]}
 		# plain walk-in checks the guest in immediately (room assigned; soft
 		# steps stay as backfill)
 		plain = walk_in(P, RT, _ci_room("G345B"), add_days(nowdate(), 1),
@@ -9973,10 +9975,9 @@ def t374():
 	assert not frappe.db.get_value("POS Order", o2["order"], "guest")
 
 
-@check("POS guest panel: an in-house guest's stay and the room-charge block; a blocked room cannot be charged")
+@check("POS guest panel: an in-house guest's stay can always take room charges")
 def t375():
 	from kamra import pos
-	from kamra.pos import RoomChargesBlocked
 	outlet, (dosa, _c) = _pos_outlet("Eval In House")
 	res, _folio = _in_house("Eval Diner Guest", "+91 70036 50001", nowdate(),
 	                        frappe.utils.add_days(nowdate(), 2), _ledger_room("P365"))
@@ -9984,16 +9985,12 @@ def t375():
 	frappe.db.set_value("Reservation", res.name, "room_charges_allowed", 0)
 	with _as_user(FD):
 		rooms = {r["room"]: r for r in pos.in_house_rooms(P)}
-		assert rooms[res.room]["room_charges_allowed"] == 0, rooms[res.room]
+		assert rooms[res.room]["room_charges_allowed"] == 1, rooms[res.room]
 		panel = pos.guest_panel(outlet, room=res.room)
 		assert panel["kind"] == "in_house", panel
-		assert panel["stay"]["room_charges_allowed"] == 0 and panel["stay"]["room_number"] == "P365"
+		assert panel["stay"]["room_charges_allowed"] == 1 and panel["stay"]["room_number"] == "P365"
 		assert panel["guest"]["notes"] == "No peanuts", panel["guest"]
-		_refused(pos.create_order, outlet, [{"menu_item": dosa, "qty": 1}],
-		         room=res.room, exc=RoomChargesBlocked)
-		walk = pos.create_order(outlet, [{"menu_item": dosa, "qty": 1}], table_no="T1")
-		_refused(pos.charge_to_room, walk["order"], res.room, exc=RoomChargesBlocked)
-	frappe.db.set_value("Reservation", res.name, "room_charges_allowed", 1)
+		pos.create_order(outlet, [{"menu_item": dosa, "qty": 1}], room=res.room)
 	with _as_user(FD):
 		o = pos.create_order(outlet, [{"menu_item": dosa, "qty": 1}], room=res.room,
 		                     order_type="Room Service")

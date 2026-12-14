@@ -110,6 +110,7 @@ SAC_CODES = {
 	"Rate Adjustment": "996311",   # a later change to a night's room rate
 	"Food & Beverage": "996331",   # restaurant / outdoor catering
 	"Minibar": "996331",
+	"Towel": "999799",              # other services (linen / towel charge)
 	"Laundry": "999712",           # washing, cleaning and dyeing
 	"Spa": "999722",               # physical well-being incl. health club
 	"Taxi": "996412",              # taxi services

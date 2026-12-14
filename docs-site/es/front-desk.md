@@ -131,7 +131,7 @@ ficha de registro para imprimirla.
 | **Llaves** | Anote cuántas llaves entregó y, si quiere, los números de las tarjetas. | No |
 | **Wifi e información de la estancia** | Indique al huésped el wifi, el horario del desayuno y la hora de salida. Pulse **Imprimir** o **Enviar por WhatsApp**. Aparece cuando rellena **Configuración → Recepción → Información al huésped durante la llegada**. | No |
 | **¿Necesita algo?** | Toque lo que pide el huésped: cama adicional, llamada despertador, traslado al aeropuerto, necesidades alimentarias, ocasión especial. Cada petición se convierte en una tarea para el equipo correspondiente. | No |
-| **Cargos a la habitación** | Permita o bloquee los cargos a la habitación. Si están bloqueados, el restaurante, la lavandería y el minibar no pueden cargar nada a esta habitación, y el huésped paga en el punto de venta. Para una estancia prepagada por OTA sin nada retenido para extras, Kamra sugiere bloquearlos. | Sí |
+El restaurante, la lavandería y el minibar pueden cargar extras en cualquier folio de un huésped en casa. El registro de entrada ya no pregunta si se permiten o se bloquean.
 
 Kamra registra quién hizo cada paso y cuándo. La reserva muestra quién asignó
 la habitación, quién entregó las llaves y quién registró la entrada del huésped, y cada paso
@@ -539,15 +539,11 @@ Para cambiar qué pasos son obligatorios, consulte
 **"… es obligatorio en este alojamiento y no se puede omitir."** Solo los pasos opcionales
 tienen **Saltar**. Haga el paso, o pida a un Administrador del hotel que lo haga opcional.
 
-**"Room 204 cannot take charges to the room (set at check-in)."** Recepción
-bloqueó los cargos a la habitación. Cobre en el punto de venta, o abra los
-pasos del registro de entrada de la reserva y permita los cargos en **Cargos a la habitación**.
-
 **"Asigne una habitación antes de registrar la entrada."** La reserva no tiene habitación. Use **Asignar
 habitación** en la reserva o en la ficha de registro, o registre la entrada desde **Hoy**, donde elige
 la habitación en el mismo paso.
 
-**"NO_OPEN_SESSION: open your till under Finance → Cashier first."** Intentó
+**"NO_OPEN_SESSION: open the till under Finance → Cashier first."** Intentó
 cobrar sin una caja abierta. Las hojas de registro de entrada, de huésped sin reserva previa y de
 salida muestran **Su caja está cerrada** con un botón **Abrir mi caja**
 en su lugar: introduzca el fondo inicial y púlselo. También puede abrirla

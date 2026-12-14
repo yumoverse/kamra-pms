@@ -147,15 +147,10 @@ el pedido. Filtre por zona (Salón principal, Patio…) o busque una mesa.
 
 - Los **cargos a habitación** necesitan un huésped con entrada registrada
   en esa habitación. Una habitación sin nadie alojado se rechaza: cobre
-  la cuenta como cliente de paso. La cuenta se carga al folio del huésped
-  cuando se entrega; el alcohol siempre va al folio propio del huésped,
-  nunca a una empresa que paga la habitación.
-- **Cargos a habitación bloqueados en el registro de entrada.** Si la
-  recepción desactivó los cargos a habitación para una estancia, la
-  habitación muestra *(sin cargos a habitación)* en todas las listas de
-  habitaciones y no se puede elegir, y el panel del huésped lo indica.
-  Cobre en el punto de venta. El servidor también rechaza el cargo, así
-  que ninguna caja puede saltárselo.
+  la cuenta como cliente de paso. Cualquier folio de un huésped alojado
+  acepta extras. La cuenta se carga al folio del huésped cuando se entrega;
+  el alcohol siempre va al folio propio del huésped, nunca a una empresa
+  que paga la habitación.
 - **¿Habitación equivocada?** Abra la cuenta, pulse **Mover a
   habitación**, elija la habitación correcta e indique el motivo. El
   cargo sale de la cuenta del primer huésped y pasa a la del huésped
@@ -251,8 +246,7 @@ cuenta. Tóquela para abrir el panel **Huésped**.
 el local cargada a una habitación):
 
 - nombre y estrella VIP, número de habitación y fechas de estancia
-- si la estancia admite cargos a habitación, según se decidió en el
-  registro de entrada
+- la estancia (cualquier folio de un huésped alojado acepta extras)
 - las notas del huésped (preferencias, alergias) y la nota de alergias de
   la cuenta
 - lo que consumió antes en este punto de venta, con fechas e importes

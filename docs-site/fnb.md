@@ -123,13 +123,9 @@ Hall, Patio…) or search a table.
 
 - **Room charges** need a guest who is checked in to that room. A room
   with nobody in house is refused - take it as a walk-in bill instead.
-  The bill posts to the guest's folio when it's delivered; alcohol always
-  goes to the guest's own folio, never to a company paying for the room.
-- **Room charges blocked at check-in.** If the desk turned off room
-  charges for a stay, the room shows *(no room charges)* in every room
-  list and cannot be picked, and the guest panel says so. Take payment at
-  the outlet. The server refuses the posting too, so no till can get round
-  it.
+  Every in-house folio can take extras. The bill posts to the guest's folio
+  when it's delivered; alcohol always goes to the guest's own folio, never
+  to a company paying for the room.
 - **Wrong room?** Open the bill and press **Move to room**, pick the
   right room and say why. The charge leaves the first guest's bill and goes
   on the right guest's, with liquor kept off a company bill. This works the
@@ -213,7 +209,7 @@ to open the **Guest** panel.
 **In-house guest** (room service, or a dine-in bill charged to a room):
 
 - name and VIP star, room number and stay dates
-- whether the stay can take room charges, as decided at check-in
+- the stay (every in-house folio can take extras)
 - the guest's notes (preferences, allergies) and the bill's allergy note
 - what they had at this outlet before, with dates and amounts
 

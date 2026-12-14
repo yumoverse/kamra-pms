@@ -218,9 +218,9 @@ class NightPricesBookingTestCase(IntegrationTestCase):
 		self.assertFalse(frappe.db.exists("Group Booking", {
 			"property": self.property, "group_name": "Refused"}))
 
-	def test_only_a_rate_manager_can_type_a_night(self):
+	def test_typing_a_night_needs_edit_stay_price(self):
 		typed = [{"date": self.ci, "price": 1200}]
-		with patch("kamra.api._can_set_rate", return_value=False):
+		with patch("kamra.api._can_edit_stay_price", return_value=False):
 			with self.assertRaises(frappe.PermissionError):
 				get_quote(**self.two_nights(night_prices=typed))
 			with self.assertRaises(frappe.PermissionError):
@@ -379,6 +379,6 @@ class NightPricesBookingTestCase(IntegrationTestCase):
 		# the original room line stays; a reversal and the new amount follow it
 		self.assertAlmostEqual(charged_nights(name)[self.ci]["base"], 700, places=1)
 
-	def test_setting_stay_rates_needs_set_rates(self):
+	def test_setting_stay_rates_needs_edit_stay_price(self):
 		from kamra.api import set_stay_night_rates
-		self.assertEqual(set_stay_night_rates._kamra_perm, ("Rate Plan", "set_rates"))
+		self.assertEqual(set_stay_night_rates._kamra_perm, ("Reservation", "edit_stay_price"))

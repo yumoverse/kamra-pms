@@ -65,20 +65,22 @@ const inputCls =
 
 type Shot = { who: "main" } | { who: number; kind: "id" | "photo" }
 
-export default function CheckInGuests({ reservation, guest, guestName, guestHasPhoto,
+export default function CheckInGuests({ reservation, guest, guestName, onGuestName, guestHasPhoto,
   adults, children, occupants, idTypes, onChanged, onMainRead: fillMain }: {
-  reservation: string
-  guest: string | null
-  guestName: string
-  guestHasPhoto: boolean
-  adults: number
-  children: number
-  occupants: GuestOccupant[]
-  idTypes: string[]
-  onChanged: () => void
-  /** a scan of the main guest's ID fills the details form; it saves with it */
-  onMainRead: (r: IdRead) => void
-}) {
+    reservation: string
+    guest: string | null
+    guestName: string
+    /** the booking name, corrected here and saved with the check-in details */
+    onGuestName: (name: string) => void
+    guestHasPhoto: boolean
+    adults: number
+    children: number
+    occupants: GuestOccupant[]
+    idTypes: string[]
+    onChanged: () => void
+    /** a scan of the main guest's ID fills the details form; it saves with it */
+    onMainRead: (r: IdRead) => void
+  }) {
   const { t } = useT()
   const loc = useLocale()
   const others = Math.max(occupants.length, (adults || 1) + (children || 0) - 1)
@@ -181,11 +183,17 @@ export default function CheckInGuests({ reservation, guest, guestName, guestHasP
         </span>
       </div>
 
-      {/* main guest: the details form above edits them; here the photo and scan */}
+      {/* main guest: the name typed at booking, corrected here */}
       <div className="rounded-xl border border-zinc-200 bg-white p-3">
         <div className="flex flex-wrap items-center gap-2">
           <UserRound className="size-4 text-zinc-400" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{guestName}</span>
+          <input
+            className={cn(inputCls, "min-w-0 flex-1 font-semibold")}
+            aria-label={t("Guest name")}
+            placeholder={t("Guest name")}
+            value={guestName}
+            onChange={(e) => onGuestName(e.target.value)}
+          />
           <PhotoButton has={guestHasPhoto} disabled={busy || !guest} onClick={() => setShot({ who: "main" })} />
           <Button type="button" variant="outline" disabled={busy} onClick={() => setScanning("main")}>
             <ScanLine className="size-4" />{t("Scan ID")}

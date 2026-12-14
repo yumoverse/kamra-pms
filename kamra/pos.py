@@ -171,26 +171,17 @@ class RoomChargesBlocked(frappe.ValidationError):
 
 
 def assert_room_charges_allowed(reservation: str) -> None:
-	"""The check-in's room-charges decision, enforced wherever an outlet,
-	laundry or the minibar would post to the room (internal POS, the
-	external POS interface, laundry, housekeeping consumables)."""
-	allowed, room = frappe.db.get_value(
-		"Reservation", reservation, ["room_charges_allowed", "room"]) or (1, None)
-	if allowed is None or cint(allowed):
-		return
-	number = (frappe.db.get_value("Room", room, "room_number") if room else None) or room or ""
-	frappe.throw(
-		_("Room {0} cannot take charges to the room (set at check-in). "
-		  "Take payment at the outlet, or ask the front desk.").format(number),
-		exc=RoomChargesBlocked, title=_("Room charges blocked"))
+	"""Every in-house folio can take outlet, laundry and minibar extras.
+	The old check-in block is not applied."""
+	return
 
 
 @frappe.whitelist()
 @require_perm("POS Order", "take_orders")
 def in_house_rooms(property: str):
 	"""Rooms with a checked-in guest, for the till's room picker: only these
-	can take a room charge. "101 · Guest Name". `room_charges_allowed` is the
-	check-in's decision; a blocked room is shown but cannot be charged."""
+	can take a room charge. "101 · Guest Name". Every in-house room can take
+	extras (`room_charges_allowed` is always 1)."""
 	from kamra.crs import assert_property_access
 	assert_property_access(property)
 	rows = frappe.get_all(
@@ -200,8 +191,7 @@ def in_house_rooms(property: str):
 		fields=["name as reservation", "room", "guest_name",
 		        "room_charges_allowed", "check_out_date"])
 	for r in rows:
-		r["room_charges_allowed"] = 0 if r.room_charges_allowed is not None \
-			and not cint(r.room_charges_allowed) else 1
+		r["room_charges_allowed"] = 1
 		r["check_out_date"] = str(r.check_out_date or "")
 	numbers = dict(frappe.get_all(
 		"Room", filters={"name": ["in", [r.room for r in rows] or [""]]},
@@ -1969,12 +1959,11 @@ def attach_customer(outlet: str, order: str | None = None, guest: str | None = N
 def guest_panel(outlet: str, order: str | None = None, guest: str | None = None,
                 room: str | None = None):
 	"""Who a bill is for, without leaving the till. For a room bill: the
-	in-house guest, room, stay dates and whether the stay can take room
-	charges (the check-in's decision, which posting also enforces). For a
-	walk-in: the attached guest profile. Either way: VIP, the guest's notes
-	(preferences, allergies), the bill's allergy note, and their past bills
-	at this outlet. Pass `order`, or `guest` / `room` for a bill not created
-	yet."""
+	in-house guest, room and stay dates. Every in-house stay can take extras.
+	For a walk-in: the attached guest profile. Either way: VIP, the guest's
+	notes (preferences, allergies), the bill's allergy note, and their past
+	bills at this outlet. Pass `order`, or `guest` / `room` for a bill not
+	created yet."""
 	prop = frappe.db.get_value("POS Outlet", outlet, "property")
 	reservation = allergy = None
 	if order:
@@ -2022,8 +2011,7 @@ def guest_panel(outlet: str, order: str | None = None, guest: str | None = None,
 			"status": stay.status,
 			"check_in_date": str(stay.check_in_date or ""),
 			"check_out_date": str(stay.check_out_date or ""),
-			"room_charges_allowed": 0 if stay.room_charges_allowed is not None
-			                        and not cint(stay.room_charges_allowed) else 1,
+			"room_charges_allowed": 1,
 		} if stay else None,
 	}
 	out["history"] = _outlet_history(outlet, order, g, stay)

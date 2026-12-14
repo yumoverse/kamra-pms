@@ -16,9 +16,9 @@ Night Auditor and Hotel Admin users see it. Making bookings is covered in
    Arrivals**. Leave **Send pre-check-in links automatically** off to copy
    each link by hand, or turn it on to send them every morning (see
    [Send the self check-in link](#send-the-self-check-in-link)).
-3. **Open your till before you take money.** A walk-in that pays at the
-   desk, or a deposit, goes through your cashier session: **Finance →
-   Cashier → My Till**. See [Billing](/billing).
+3. **Open the till once before anyone takes money.** A walk-in that pays at the
+   desk, or a deposit, goes through that cashier session: **Finance →
+   Till**. The next user continues on the same drawer. See [Billing](/billing).
 
 ## Read the Today screen
 
@@ -124,14 +124,13 @@ registration card to print.
 | Step | What you do | Required by default |
 | --- | --- | --- |
 | **Guest and IDs** | Check the name and phone, then the ID for the guest and everyone staying. You get one card per person on the booking (adults plus children): take each person's **Photo**, an **ID picture**, and the ID details, or press **Scan ID** to fill them from a scanner. Every adult needs an ID; a child only where your country's register asks for it. If the guest checked in online you see **Done online**: check what they sent against the person. | Yes |
-| **Who pays** | Pick who pays: the OTA (already paid, or guest pays here), the guest, the company, or the group. You see the stay total, what is paid and what is left. | Yes |
+| **Who pays** | Pick who pays: the OTA (already paid), the guest pays at the hotel, or **Guest is paid here** (OTA or a manual booking). That choice posts the unpaid room amount to the guest folio. The guest, the company, or the group are the other choices. Any security deposit and advance still owed are on this same screen, not a later step. | Yes |
 | **Room** | Keep the assigned room, or pick a free room of the booked type. Clean rooms come first. **Upgrade or another type** shows the new price before you confirm. | Always |
-| **Deposit and advance** | Take the security deposit, or waive it with a reason, and any advance still owed. Shown only when your property asks for a deposit or the booking owes an advance. | Yes |
-| **Registration card** | Open the card to show or print. The guest signs on the screen, or on the printed card. | Yes in India, optional elsewhere |
 | **Keys** | Note how many keys you gave and, if you like, the card numbers. | No |
 | **Wi-Fi and stay info** | Tell the guest the Wi-Fi, breakfast and check-out times. **Print** it or **Send on WhatsApp**. Shown once you fill in **Settings → Front Desk → Guest info at check-in**. | No |
 | **Anything needed?** | Tap what the guest asks for: extra bed, wake-up call, airport drop, dietary needs, special occasion. Each one becomes a task for the right team. | No |
-| **Charges to the room** | Allow or block charges to the room. Blocked: the restaurant, laundry and minibar cannot put anything on this room, and the guest pays at the outlet. For an OTA prepaid stay with nothing held for extras, Kamra suggests blocking. | Yes |
+
+Restaurant, laundry and minibar extras can be posted to every in-house folio. Check-in does not ask whether to allow or block them, and it does not stop for a registration card. Print the card from the stay when you need it.
 
 Kamra records who did each step and when. The booking shows who assigned
 the room, who gave the keys and who checked the guest in, and every step
@@ -396,12 +395,14 @@ leaving before the booked date starts with **Leaving early**:
    - Damage to the room? **Withhold for damage** keeps part of the
      deposit first.
 
-   Money goes through your till. If it is closed, the sheet shows **Your
+   Money goes through the till. If it is closed, the sheet shows **The
    till is closed**: count the cash in the drawer, enter it as the
-   **Opening float** (0 if it is empty) and press **Open my till**. You
-   stay in the sheet. Front Desk, Finance and Hotel Admins can open their
-   own till; you close it at the end of your shift under **Finance →
-   Cashier**. The cashier PIN is asked when your hotel requires it.
+   **Opening float** (0 if it is empty) and press **Open the till**. You
+   stay in the sheet. That opens the till once for the day. The next
+   person continues on it, including the float and whatever changed
+   during the day. When the day closes, the till renews and that expected
+   cash is the next opening float. Front Desk, Finance and Hotel Admins
+   can open it. The cashier PIN is asked when your hotel requires it.
 5. **Guest moment.** Your hotel's check-out routine (ask for feedback, say
    goodbye). Tick each one, or **Skip**.
 6. **Check out.** Press **Check out**. Front Desk and Hotel Admins can
@@ -411,7 +412,7 @@ leaving before the booked date starts with **Leaving early**:
    **Generate all invoices**), then **View or print**. The invoice comes
    after check-out on purpose: check-out may still post the last night and
    move the company's share, and a folio invoiced before that is frozen.
-   Issuing an invoice also needs your till open; the same **Open my till**
+   Issuing an invoice also needs the till open; the same **Open the till**
    card shows here when it is closed.
 
 If anything stops a step, the reason shows inside the sheet next to that
@@ -500,7 +501,7 @@ happens to those nights:
 | Require pre-check-in before access details | Settings → Front Desk → Arrivals | Off | Holds back the **Access instructions** (door codes, Wi-Fi) until the guest has checked in online. |
 | Guest ID retention | Settings → Privacy & data | Verify & Discard | Verify & Discard masks ID numbers to the last 4 digits and deletes ID photos at check-out. Store keeps them. |
 | When a stay's rate changes after nights are charged | Settings → Stay policies → Rate changes in house | Keep charged nights | See [Change the rate of a guest in house](#change-the-rate-of-a-guest-in-house). |
-| Security deposit | Settings → Stay policies → Deposits | 0 | A refundable amount to hold during the stay. When set, check-in has a **Deposit and advance** step. While it is held, the booking warns you before check-out. |
+| Security deposit | Settings → Stay policies → Deposits | 0 | A refundable amount to hold during the stay. When set, check-in asks for it on **Who pays**, together with any advance. While it is held, the booking warns you before check-out. |
 | Check-in steps | Settings → Front Desk → Check-in steps | See [The steps](#the-steps) | Which check-in steps are required. Required steps cannot be skipped and block the check-in until done. |
 | Early departure charge | Settings → Stay policies → Cancellation & no-show | All Nights | What a guest leaving before the booked date pays for the unused nights: None, One Night or All Nights (room rate). Finance or a Hotel Admin can change it for one stay, with a reason. |
 | WhatsApp the guest when a charge is posted to the room | Settings → Front Desk → Guest alerts | Off | Sends the room charge template (see [WhatsApp](/whatsapp)) when a restaurant, laundry, minibar or desk charge reaches an in-house guest's bill. |
@@ -540,20 +541,16 @@ To change which steps are required, see
 **"… is required at this property and cannot be skipped."** Only optional
 steps have **Skip**. Do the step, or ask a Hotel Admin to make it optional.
 
-**"Room 204 cannot take charges to the room (set at check-in)."** The desk
-blocked charges to the room. Take payment at the outlet, or open the
-booking's check-in steps and allow charges in **Charges to the room**.
-
 **"Assign a room before check-in."** The booking has no room. Use **Assign
 room** on the booking or the GRC, or check in from **Today**, where you pick
 the room in the same step.
 
-**"NO_OPEN_SESSION: open your till under Finance → Cashier first."** You
+**"NO_OPEN_SESSION: open the till under Finance → Cashier first."** You
 tried to take money without an open till. The check-in, walk-in and
-check-out sheets show **Your till is closed** with an **Open my till**
+check-out sheets show **The till is closed** with an **Open the till**
 button in place: enter the opening float and press it. You can also open
-it under **Finance → Cashier → My Till**, or set a walk-in's **Amount
-collected** to 0. A small place with no cash drawer can turn tills off:
+it under **Finance → Till**, or set a walk-in's **Amount
+collected** to 0. If the till is already open, you use that one. A small place with no cash drawer can turn tills off:
 **Settings → Finance → Cashier controls → Take money through cashier
 tills**. Payments and refunds are then recorded without a till; paid-outs,
 cash drops, petty cash and currency exchange still need one.

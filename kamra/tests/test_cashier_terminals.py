@@ -1,8 +1,9 @@
-"""Many tills per property: terminals, who holds which, the cash office,
-and which station prints bills as against KOTs.
+"""Many tills per property: terminals, the cash office, and which station
+prints bills as against KOTs.
 
-Everything here is additive. A property that never adds a terminal behaves
-as before: one Default till per user. The first test class pins that."""
+A property that never adds a terminal has one Default till per business
+day, shared by every user. A named terminal is its own drawer, also one
+open session, also shared."""
 
 from __future__ import annotations
 
@@ -50,7 +51,7 @@ class TillTestCase(AuditTestCase):
 
 
 class DefaultTillUnchangedTestCase(TillTestCase):
-	"""No terminals configured: nothing new is required or changes."""
+	"""No terminals configured: one shared till for the business day."""
 
 	def test_open_without_a_terminal_is_the_default_till(self):
 		self.as_user(self.ONE)
@@ -59,12 +60,71 @@ class DefaultTillUnchangedTestCase(TillTestCase):
 		self.assertEqual(cashier.open_session(PROP_A, 500)["name"], sess["name"])
 		self.assertEqual(cashier.require_open_session(PROP_A), sess["name"])
 
-	def test_each_user_has_their_own_default_till(self):
+	def test_the_till_is_shared_and_keeps_its_float_across_users(self):
 		self.as_user(self.ONE)
-		a = cashier.open_session(PROP_A, 100)["name"]
+		a = cashier.open_session(PROP_A, 500)
+		cashier.record_cashier_txn(PROP_A, "Payment", "Cash", 40)
 		self.as_user(self.TWO)
-		b = cashier.open_session(PROP_A, 100)["name"]
-		self.assertNotEqual(a, b)
+		# a later open does not start a second till or replace the float
+		b = cashier.open_session(PROP_A, 9999)
+		self.assertEqual(b["name"], a["name"])
+		self.assertAlmostEqual(float(b["opening_float"]), 500, places=2)
+		self.assertEqual(cashier.require_open_session(PROP_A), a["name"])
+		cur = cashier.current_session(PROP_A)
+		self.assertAlmostEqual(float(cur["expected_cash"]), 540, places=2)
+		self.assertTrue(cashier.till_state(PROP_A)["open"])
+		cashier.record_cashier_txn(PROP_A, "Payment", "Cash", 10)
+		self.as_user(self.ONE)
+		self.assertAlmostEqual(float(cashier.current_session(PROP_A)["expected_cash"]), 550, places=2)
+
+	def test_day_close_renews_the_till_with_the_running_cash(self):
+		from kamra.business_date import advance_business_date
+		self.as_user(self.ONE)
+		old = cashier.open_session(PROP_A, 500)["name"]
+		cashier.record_cashier_txn(PROP_A, "Payment", "Cash", 80)
+		nxt = advance_business_date(PROP_A, TODAY)
+		self.assertEqual(frappe.db.get_value("Cashier Session", old, "status"), "Closed")
+		self.assertEqual(float(frappe.db.get_value(
+			"Cashier Session", old, "counted_cash")), 580)
+		self.assertEqual(float(frappe.db.get_value(
+			"Cashier Session", old, "variance")), 0)
+		new = cashier.current_session(PROP_A)
+		self.assertNotEqual(new["name"], old)
+		self.assertEqual(str(new["business_date"])[:10], str(nxt)[:10])
+		self.assertAlmostEqual(float(new["opening_float"]), 580, places=2)
+		self.assertAlmostEqual(float(new["expected_cash"]), 580, places=2)
+		self.as_user(self.TWO)
+		self.assertEqual(cashier.require_open_session(PROP_A), new["name"])
+		cashier.record_cashier_txn(PROP_A, "Payment", "Cash", 20)
+		self.assertAlmostEqual(float(cashier.current_session(PROP_A)["expected_cash"]), 600, places=2)
+
+	def test_a_counted_close_reopens_on_the_next_business_date(self):
+		from kamra.business_date import advance_business_date
+		self.as_user(self.ONE)
+		old = cashier.open_session(PROP_A, 500)["name"]
+		cashier.record_cashier_txn(PROP_A, "Payment", "Cash", 80)
+		# Night audit's checklist asks for a count before the day can close.
+		# The counted drawer, not the expected cash, is what opens next.
+		cashier.close_session(old, counted_cash=560, notes="Closed at Night Audit")
+		self.assertFalse(cashier.till_state(PROP_A)["open"])
+		nxt = advance_business_date(PROP_A, TODAY)
+		new = cashier.current_session(PROP_A)
+		self.assertNotEqual(new["name"], old)
+		self.assertEqual(str(new["business_date"])[:10], str(nxt)[:10])
+		self.assertAlmostEqual(float(new["opening_float"]), 560, places=2)
+		self.assertTrue(cashier.till_state(PROP_A)["open"])
+		# closing the new day's till stays closed; yesterday's count does not
+		# open it again
+		cashier.close_session(new["name"], counted_cash=560)
+		self.assertFalse(cashier.till_state(PROP_A)["open"])
+		cashier.open_session(PROP_A, 560)
+		# a second roll carries that open till forward; it does not open another
+		later = advance_business_date(PROP_A, nxt)
+		again = cashier.current_session(PROP_A)
+		self.assertNotEqual(again["name"], new["name"])
+		self.assertEqual(str(again["business_date"])[:10], str(later)[:10])
+		self.assertAlmostEqual(float(again["opening_float"]), 560, places=2)
+		self.assertEqual(len(cashier.current_session(PROP_A)["open_sessions"]), 1)
 
 	def test_board_lists_default_even_with_no_terminals(self):
 		self.as_user(self.ONE)
@@ -83,9 +143,9 @@ class TerminalSessionsTestCase(TillTestCase):
 		self.assertEqual(sess["opening_float"], 300)  # the terminal's default float
 		self.assertEqual(sess["outlet"], self.outlet)
 		self.as_user(self.TWO)
-		with self.assertRaises(frappe.ValidationError):
-			cashier.open_session(PROP_A, cashier_terminal=bar)
-		# the holder opening it again just gets it back
+		again = cashier.open_session(PROP_A, 50, cashier_terminal=bar)
+		self.assertEqual(again["name"], sess["name"])
+		self.assertEqual(again["opening_float"], 300)
 		self.as_user(self.ONE)
 		self.assertEqual(cashier.open_session(PROP_A, cashier_terminal=bar)["name"], sess["name"])
 
@@ -127,7 +187,7 @@ class TerminalSessionsTestCase(TillTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			cashier.open_session(PROP_A, cashier_terminal=off)
 
-	def test_two_openers_cannot_both_hold_one_till(self):
+	def test_two_openers_share_one_till(self):
 		bar = self.terminal("Shared")
 		state = {"done": False}
 		real = frappe.db.get_value
@@ -144,10 +204,11 @@ class TerminalSessionsTestCase(TillTestCase):
 
 		self.as_user(self.ONE)
 		with patch.object(frappe.db, "get_value", side_effect=other_opens):
-			with self.assertRaises(frappe.ValidationError):
-				cashier.open_session(PROP_A, cashier_terminal=bar)
+			opened = cashier.open_session(PROP_A, cashier_terminal=bar)
 		self.assertEqual(frappe.db.count(
 			"Cashier Session", {"cashier_terminal": bar, "status": "Open"}), 1)
+		self.assertEqual(opened["name"], frappe.db.get_value(
+			"Cashier Session", {"cashier_terminal": bar, "status": "Open"}, "name"))
 
 	def test_front_desk_cannot_add_tills(self):
 		self.as_user(self.ONE)

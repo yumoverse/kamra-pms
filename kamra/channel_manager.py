@@ -57,11 +57,20 @@ def channel_commission_pcts() -> dict[str, float]:
 	            fields=["agent_name", "commission_pct"])}
 
 
-def set_ota_commission(doc, pct) -> None:
-	"""Record the OTA's commission on an inserted booking: `pct` of its
-	pre-tax price (the base a travel agent's commission uses). A travel
-	agent's own commission wins."""
-	if doc.get("travel_agent") or not float(pct or 0):
+def set_ota_commission(doc, pct=None, *, amount=None) -> None:
+	"""Record the OTA's commission on an inserted booking.
+
+	`amount` is the currency the channel keeps (what the guest paid, minus
+	what the property receives). Otherwise `pct` of the pre-tax price, the
+	same base a travel agent's commission uses. A travel agent's own
+	commission wins. An amount of 0 is stored, so a typed zero beats the
+	site's default percent."""
+	if doc.get("travel_agent"):
+		return
+	if amount not in (None, ""):
+		doc.db_set("commission_amount", round(float(amount), 2))
+		return
+	if not float(pct or 0):
 		return
 	base = (float(doc.amount_before_tax or 0)
 	        or sum(float(n.rate or 0) for n in doc.night_rates))

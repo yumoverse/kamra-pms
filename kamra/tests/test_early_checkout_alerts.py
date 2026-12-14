@@ -101,7 +101,7 @@ class EarlyCheckoutTestCase(_Base):
 	def nights(self, res):
 		return sorted(str(c.posting_date) for c in charges(res.name, "Room"))
 
-	def test_default_policy_bills_every_booked_night_as_before(self):
+	def test_default_policy_bills_only_the_nights_already_slept(self):
 		res = self.stay()
 		from kamra.checkout import early_departure_plan
 		plan = early_departure_plan(res)
@@ -109,7 +109,21 @@ class EarlyCheckoutTestCase(_Base):
 		self.assertEqual(plan["unused_nights"], 3)
 		self.assertEqual(plan["new_check_out"], TODAY)
 		api.check_out(res.name)
-		self.assertEqual(self.nights(res), [d(-1), TODAY, d(1), d(2)])
+		# today and the unused nights stay off the bill; the folio is the total
+		self.assertEqual(self.nights(res), [d(-1)])
+
+	def test_same_day_one_night_checkout_matches_the_folio(self):
+		res = self.stay(check_in=TODAY, check_out=d(1))
+		folio = guest_folio(res.name)
+		before = frappe.db.get_value(
+			"Folio", folio, ["grand_total", "balance"], as_dict=True)
+		from kamra.checkout import _checkout_context
+		ctx = _checkout_context(res.name)
+		self.assertAlmostEqual(ctx["bill_split"]["will_post"], 0, places=2)
+		self.assertAlmostEqual(ctx["totals"]["charges"], float(before.grand_total), places=2)
+		self.assertAlmostEqual(ctx["totals"]["balance"], float(before.balance), places=2)
+		api.check_out(res.name)
+		self.assertEqual(self.nights(res), [])
 
 	def test_no_charge_policy_shortens_and_bills_only_nights_stayed(self):
 		self.setting("early_departure_fee", "None")

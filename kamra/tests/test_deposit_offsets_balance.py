@@ -63,3 +63,25 @@ class TestDepositOffsetsBalance(IntegrationTestCase):
 		with patch("kamra.folio.deposit_offsets_balance", return_value=True):
 			_recalculate(self.folio)
 		self.assertEqual(self.folio.balance, -500.0)
+
+	def test_deposit_refund_does_not_make_the_guest_owe(self):
+		from kamra.folio import folio_paid_on_bill
+
+		self._post_sample_bill_and_deposit()
+		self.folio.append("payments", {
+			"posting_date": "2026-06-02",
+			"payment_kind": "Payment",
+			"mode": "Cash",
+			"amount": 500,
+		})
+		self.folio.append("payments", {
+			"posting_date": "2026-06-03",
+			"payment_kind": "Refund",
+			"mode": "Cash",
+			"amount": -1000,
+			"reference": "Security deposit refund DEP-1: Refund of overpayment at check-out",
+		})
+		_recalculate(self.folio)
+		self.assertEqual(self.folio.balance, 0.0)
+		self.assertEqual(folio_paid_on_bill(self.folio), 500.0)
+		self.assertEqual(folio_deposit_held(self.folio), 0.0)

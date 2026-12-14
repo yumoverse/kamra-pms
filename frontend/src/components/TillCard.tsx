@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { Loader2, Wallet } from "lucide-react"
 import { call, getCurrentProperty } from "../lib/api"
+import { suggestedOpeningTill, type OpeningTerminal } from "../lib/openingTill"
 import { useCashierAuth } from "../lib/cashierAuth"
 import { serverError } from "../lib/resource"
 import { useT, t as translate } from "../lib/i18n"
@@ -52,9 +53,28 @@ export default function TillCard(props: {
   const { t } = useT()
   const { ensureUnlocked, status: pinStatus } = useCashierAuth()
   const [float, setFloat] = useState("")
+  const [terminal, setTerminal] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const till = props.till
+
+  useEffect(() => {
+    if (!till || till.open || terminal) return
+    let cancel = false
+    void call<OpeningTerminal[]>("kamra.cashier.terminals", { property: till.property })
+      .then((rows) => {
+        if (cancel) return
+        const pick = suggestedOpeningTill(rows)
+        if (!pick) return
+        setTerminal(pick.name)
+        setFloat((current) => current || (pick.default_float ? String(pick.default_float) : ""))
+      })
+      .catch(() => {})
+    return () => {
+      cancel = true
+    }
+  }, [till, terminal])
+
   if (!till || till.open) return null
 
   async function open() {
@@ -65,7 +85,8 @@ export default function TillCard(props: {
       if (pinStatus?.required) await ensureUnlocked()
       await call("kamra.cashier.open_session", {
         property: till.property,
-        opening_float: Number(float || 0),
+        ...(float !== "" ? { opening_float: Number(float) } : {}),
+        ...(terminal ? { cashier_terminal: terminal } : {}),
       })
       props.onOpened()
     } catch (e) {
@@ -82,14 +103,14 @@ export default function TillCard(props: {
     >
       <h3 className="flex items-center gap-2 font-semibold">
         <Wallet className="size-4 text-amber-700" aria-hidden />
-        {t("Your till is closed")}
+        {t("The till is closed")}
       </h3>
       {till.can_open ? (
         <>
           <p className="mt-1 text-amber-900">
             {props.purpose
-              ? t("Open your till {purpose}. Count the cash in the drawer and enter it as the opening float (0 if it is empty).", { purpose: props.purpose })
-              : t("Open your till to take or give back money. Count the cash in the drawer and enter it as the opening float (0 if it is empty).")}
+              ? t("Open the till {purpose}. Count the cash in the drawer and enter it as the opening float (0 if it is empty). This opens once for the day; the next person continues on the same till.", { purpose: props.purpose })
+              : t("Open the till to take or give back money. Count the cash in the drawer and enter it as the opening float (0 if it is empty). This opens once for the day; the next person continues on the same till.")}
           </p>
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <label className="block text-xs">
@@ -106,11 +127,11 @@ export default function TillCard(props: {
             </label>
             <Button disabled={busy} onClick={() => void open()}>
               {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-              {t("Open my till")}
+              {t("Open the till")}
             </Button>
           </div>
           <p className="mt-2 text-xs text-amber-800">
-            {t("You close it at the end of your shift with a cash count (Finance, Cashier).")}
+            {t("You do not close it when you hand over. When the day closes, the expected cash becomes the next opening float.")}
           </p>
         </>
       ) : (

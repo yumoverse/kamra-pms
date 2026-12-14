@@ -1,8 +1,12 @@
-"""Opera-style cashier till: open/close sessions, float, paid-outs, drops,
-and a unified cash trail for front-office + POS.
+"""Opera-style cashier till: one drawer per station per business day.
+
+The till is opened once. Every user posts to that same session, so the
+morning float and everything taken or paid out during the day stay when
+the person at the desk changes. When the business date rolls, each open
+till closes at its expected cash and the next day opens with that amount.
 
 Money actions elsewhere call record_cashier_txn(...) after resolving the
-caller's open session. Agents bypass the session gate (same rule as PIN)."""
+open session. Agents bypass the session gate (same rule as PIN)."""
 
 from __future__ import annotations
 
@@ -66,26 +70,46 @@ def ensure_cashier(property: str, user: str | None = None) -> str:
 	return doc.name
 
 
-def _open_session_names(property: str, user: str) -> list[str]:
-	"""The user's open tills here, newest first. Usually one; a person
-	covering two stations holds one per terminal."""
-	return frappe.get_all(
-		"Cashier Session",
-		filters={"property": property, "user": user, "status": "Open"},
-		pluck="name", order_by="opened_at desc, creation desc")
+def _property_open_sessions(property: str) -> list[str]:
+	"""Open tills at this property, newest first. One per station.
+
+	SQL, not get_all: a User permission on the session's user link must not
+	hide the day's till from the next person at the desk."""
+	return frappe.db.sql(
+		"""SELECT name FROM `tabCashier Session`
+		   WHERE property = %s AND status = 'Open'
+		   ORDER BY opened_at DESC, creation DESC""",
+		property, pluck=True)
+
+
+def _open_session_names(property: str, user: str | None = None) -> list[str]:
+	"""Same as _property_open_sessions. `user` is ignored."""
+	return _property_open_sessions(property)
 
 
 def _pick_session(names: list[str], outlet: str | None = None) -> str | None:
-	"""Of several open tills, the one serving `outlet` (a POS bill goes to the
-	till of its outlet), else the one opened last."""
-	if outlet and len(names) > 1:
+	"""Which open till takes this money.
+
+	A POS bill goes to the till of its outlet. Front-desk money goes to the
+	shared default drawer, else a Front Desk terminal, else the only open till.
+	"""
+	if not names:
+		return None
+	if outlet:
 		for n in names:
 			if frappe.db.get_value("Cashier Session", n, "outlet") == outlet:
 				return n
-	return names[0] if names else None
+	for n in names:
+		if not frappe.db.get_value("Cashier Session", n, "cashier_terminal"):
+			return n
+	for n in names:
+		term = frappe.db.get_value("Cashier Session", n, "cashier_terminal")
+		if term and frappe.db.get_value("Cashier Terminal", term, "kind") == "Front Desk":
+			return n
+	return names[0]
 
 
-# who may open their own till (open_session); admins always may
+# who may open the day's till (open_session); admins always may
 TILL_OPENERS = ("Front Desk", "Finance", "Kamra Agent")
 
 
@@ -106,8 +130,9 @@ def till_state(property: str) -> dict[str, Any]:
 	"""What a money screen needs to know about the caller's till: is one
 	needed, is it open, and can this user open it here (open_session)."""
 	required = tills_required(property)
+	_roll_stale_tills(property)
 	session = None if _agent_bypass() else _pick_session(
-		_open_session_names(property, frappe.session.user))
+		_property_open_sessions(property))
 	return {
 		"property": property,
 		"required": required,
@@ -128,22 +153,17 @@ def require_open_session(property: str, outlet: str | None = None,
 	payments without one: None comes back instead of a refusal, unless
 	`till_only` (a paid-out, drop, petty cash or exchange, which only make
 	sense against a till)."""
+	_roll_stale_tills(property)
 	if _agent_bypass():
 		# Prefer an open session if one exists; else None (txn still recorded
 		# without session when agents act).
-		sess = frappe.db.get_value(
-			"Cashier Session",
-			{"property": property, "status": "Open"},
-			"name",
-			order_by="opened_at desc",
-		)
-		return sess
-	sess = _pick_session(_open_session_names(property, frappe.session.user), outlet)
+		return _pick_session(_property_open_sessions(property), outlet)
+	sess = _pick_session(_property_open_sessions(property), outlet)
 	if not sess:
 		if not till_only and not tills_required(property):
 			return None
 		frappe.throw(
-			"NO_OPEN_SESSION: open your till under Finance → Cashier first.",
+			"NO_OPEN_SESSION: open the till under Finance → Cashier first.",
 		)
 	return sess
 
@@ -307,17 +327,155 @@ def _session_view(name: str) -> dict[str, Any]:
 		return session_as_dict(name, persist=False)
 
 
+def _roll_stale_tills(property: str) -> None:
+	"""Renew tills still open on an earlier business date.
+
+	If nothing is open, carry yesterday's counted close onto today once.
+	A till already opened or closed on today's business date stays as the
+	desk left it."""
+	bd = str(get_business_date(property))
+	stale = frappe.db.sql(
+		"""SELECT name FROM `tabCashier Session`
+		   WHERE property = %s AND status = 'Open'
+		     AND (business_date IS NULL OR business_date < %s)
+		   LIMIT 1""",
+		(property, bd))
+	if stale:
+		renew_open_tills(property, bd)
+	elif not _property_open_sessions(property):
+		_reopen_counted_tills(property, bd)
+
+
+def renew_open_tills(property: str, new_business_date: str | None = None) -> list[str]:
+	"""Close each till that is still open on an earlier date, at its expected
+	cash, and open the new business date with that amount as the float.
+
+	Called when the business date rolls. A till already on `new_business_date`
+	is left as it is, so a second roll does not start another drawer.
+
+	A till that was counted and closed before the roll has no open row to
+	carry forward. That drawer is opened again with the counted cash.
+	"""
+	from frappe.utils import getdate
+
+	new_bd = str(getdate(new_business_date or get_business_date(property)))
+	frappe.db.get_value("Property", property, "name", for_update=True)
+	rows = frappe.db.sql(
+		"""SELECT name FROM `tabCashier Session`
+		   WHERE property = %s AND status = 'Open'
+		     AND (business_date IS NULL OR business_date < %s)
+		   FOR UPDATE""",
+		(property, new_bd), as_dict=True)
+	opened: list[str] = []
+	for row in rows:
+		totals = _recompute_session_totals(row.name)
+		expected = float(totals["expected_cash"])
+		sess = frappe.get_doc("Cashier Session", row.name)
+		sess.counted_cash = expected
+		sess.variance = 0
+		sess.status = "Closed"
+		sess.closed_at = now_datetime()
+		sess.closed_by = frappe.session.user
+		sess.close_notes = (
+			"Renewed when the business date closed. "
+			"The next till opens with this expected cash."
+		)
+		sess.save(ignore_permissions=True)
+		from kamra.webhooks import emit_session_closed
+		emit_session_closed(sess)
+		doc = frappe.get_doc({
+			"doctype": "Cashier Session",
+			"property": property,
+			"cashier": sess.cashier,
+			"user": sess.user,
+			"business_date": new_bd,
+			"terminal": sess.terminal or "",
+			"cashier_terminal": sess.cashier_terminal,
+			"outlet": sess.outlet,
+			"status": "Open",
+			"opening_float": expected,
+			"expected_cash": expected,
+			"opened_at": now_datetime(),
+		})
+		doc.insert(ignore_permissions=True)
+		opened.append(doc.name)
+	opened.extend(_reopen_counted_tills(property, new_bd))
+	return opened
+
+
+def _reopen_counted_tills(property: str, new_bd: str) -> list[str]:
+	"""Open the next business date for drawers that were counted and closed
+	on the date just closed. One session per terminal. A terminal that
+	already has an open session is left alone."""
+	from frappe.utils import add_days, getdate
+
+	if not tills_required(property):
+		return []
+	previous = str(getdate(add_days(new_bd, -1)))
+	open_terms = {
+		(row.cashier_terminal or "")
+		for row in frappe.db.sql(
+			"""SELECT cashier_terminal FROM `tabCashier Session`
+			   WHERE property = %s AND status = 'Open'""",
+			property, as_dict=True)
+	}
+	# A drawer already used on the new date (opened, or counted and closed
+	# again) is not started a second time from yesterday's close.
+	already_today = {
+		(row.cashier_terminal or "")
+		for row in frappe.db.sql(
+			"""SELECT cashier_terminal FROM `tabCashier Session`
+			   WHERE property = %s AND business_date = %s""",
+			(property, new_bd), as_dict=True)
+	}
+	rows = frappe.db.sql(
+		"""SELECT cashier, user, terminal, cashier_terminal, outlet,
+		          counted_cash, expected_cash
+		   FROM `tabCashier Session`
+		   WHERE property = %s AND status = 'Closed' AND business_date = %s
+		   ORDER BY closed_at DESC""",
+		(property, previous), as_dict=True)
+	opened: list[str] = []
+	seen: set[str] = set()
+	for row in rows:
+		term = row.cashier_terminal or ""
+		if term in seen or term in open_terms or term in already_today:
+			continue
+		seen.add(term)
+		opening = row.counted_cash if row.counted_cash is not None else row.expected_cash
+		opening = float(opening or 0)
+		doc = frappe.get_doc({
+			"doctype": "Cashier Session",
+			"property": property,
+			"cashier": row.cashier,
+			"user": row.user,
+			"business_date": new_bd,
+			"terminal": row.terminal or "",
+			"cashier_terminal": row.cashier_terminal,
+			"outlet": row.outlet,
+			"status": "Open",
+			"opening_float": opening,
+			"expected_cash": opening,
+			"opened_at": now_datetime(),
+		})
+		doc.insert(ignore_permissions=True)
+		opened.append(doc.name)
+	return opened
+
+
 @frappe.whitelist()
 @require_perm("Cashier Session", "operate_till")
 def open_session(property: str, opening_float: float | None = None,
                  terminal: str | None = None, cashier_terminal: str | None = None):
-	"""Open the caller's till for the current business date.
+	"""Open the property's till for the current business date, once.
 
-	`cashier_terminal` picks a configured till. Without it the session is the
-	property's Default till, one per user, exactly as before terminals existed.
-	A configured terminal has one open session at a time; one user may hold
-	several, one per terminal."""
+	A second user, or the same user again, gets the till that is already
+	open. The opening float is kept from the first open of the day; a later
+	call does not replace it. `cashier_terminal` is one physical drawer
+	(front desk, bar). Without it the session is the property's Default till.
+	"""
 	ensure_business_date(property)
+	_roll_stale_tills(property)
 	user = frappe.session.user
 	term = None
 	if cashier_terminal:
@@ -333,27 +491,33 @@ def open_session(property: str, opening_float: float | None = None,
 		# the first one inserted.
 		frappe.db.get_value("Cashier Terminal", term.name, "name", for_update=True)
 		taken_rows = frappe.db.sql(
-			"""SELECT name, `user` FROM `tabCashier Session`
+			"""SELECT name FROM `tabCashier Session`
 			   WHERE cashier_terminal = %s AND status = 'Open'
 			   FOR UPDATE""",
 			term.name, as_dict=True)
-		taken = taken_rows[0] if taken_rows else None
-		if taken:
-			if taken.user == user:
-				return session_as_dict(taken.name)
-			frappe.throw(f"{term.terminal_name} is already open under {taken.user}. "
-			             "Ask them (or a manager) to close it first.")
+		if taken_rows:
+			return session_as_dict(taken_rows[0].name)
 	else:
-		cashier_name = ensure_cashier(property, user)
-		frappe.db.get_value("Cashier", cashier_name, "name", for_update=True)
+		frappe.db.get_value("Property", property, "name", for_update=True)
 		existing_rows = frappe.db.sql(
 			"""SELECT name FROM `tabCashier Session`
-			   WHERE property = %s AND `user` = %s AND status = 'Open'
+			   WHERE property = %s AND status = 'Open'
 			     AND IFNULL(cashier_terminal, '') = ''
+			   ORDER BY opened_at DESC
 			   FOR UPDATE""",
-			(property, user), as_dict=True)
+			property, as_dict=True)
 		if existing_rows:
 			return session_as_dict(existing_rows[0].name)
+		# The day's only drawer may be a named till (Daily Till). Joining it
+		# keeps the float; a second station is opened only when several are open.
+		only = frappe.db.sql(
+			"""SELECT name FROM `tabCashier Session`
+			   WHERE property = %s AND status = 'Open'
+			   ORDER BY opened_at DESC
+			   FOR UPDATE""",
+			property, as_dict=True)
+		if len(only) == 1:
+			return session_as_dict(only[0].name)
 	cashier = ensure_cashier(property, user)
 	bd = get_business_date(property)
 	opening = float(opening_float) if opening_float not in (None, "") else \
@@ -379,43 +543,38 @@ def open_session(property: str, opening_float: float | None = None,
 @frappe.whitelist()
 @require_perm("Cashier Session", "view_tills")
 def current_session(property: str, cashier_terminal: str | None = None):
-	"""Caller's open session, or null. With several open, the newest unless
-	`cashier_terminal` names one."""
-	user = frappe.session.user
-	names = _open_session_names(property, user)
+	"""The open till for this station, or null. It is the day's shared drawer,
+	not a session that belongs to the caller. With several stations, the
+	front-desk till unless `cashier_terminal` names one."""
+	_roll_stale_tills(property)
+	open_names = _property_open_sessions(property)
 	if cashier_terminal:
-		names = [n for n in names
+		names = [n for n in open_names
 		         if frappe.db.get_value("Cashier Session", n, "cashier_terminal") == cashier_terminal]
-	name = names[0] if names else None
-	if not name and _agent_bypass():
-		name = frappe.db.get_value(
-			"Cashier Session",
-			{"property": property, "status": "Open"},
-			"name",
-			order_by="opened_at desc",
-		)
+		name = names[0] if names else None
+	else:
+		name = _pick_session(open_names)
 	if not name:
 		return {
 			"open": False,
 			"business_date": get_business_date(property),
 			"cashier": _cashier_for_user(property),
 		}
-	mine = _open_session_names(property, user)
-	return {"open": True, "open_sessions": mine,
+	return {"open": True, "open_sessions": open_names,
 	        "open_tills": [{"name": n, "cashier_terminal": t, "terminal": lbl or "Default"}
 	                       for n, t, lbl in (
 	                           (n, *frappe.db.get_value("Cashier Session", n,
 	                                                    ["cashier_terminal", "terminal"]))
-	                           for n in mine)],
+	                           for n in open_names)],
 	        **_session_view(name)}
 
 
 @frappe.whitelist()
 @require_perm("Cashier Session", "view_tills")
 def my_till(property: str):
-	"""Read-only: does taking money here need a till, is the caller's open,
+	"""Read-only: does taking money here need a till, is the day's till open,
 	and may the caller open one (open_session). The check-in, walk-in and
-	check-out sheets read it to offer "Open my till" in place."""
+	check-out sheets read it to offer "Open the till" when none is open yet."""
 	return till_state(property)
 
 

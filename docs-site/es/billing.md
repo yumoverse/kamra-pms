@@ -749,7 +749,7 @@ bonificación. Lo ven los usuarios de Finanzas y el Administrador del hotel.
 
 ## Solución de problemas
 
-**"NO_OPEN_SESSION: open your till under Finance → Cashier first."** Abra
+**"NO_OPEN_SESSION: open the till under Finance → Cashier first."** Abra
 su caja en **Finanzas → Mi caja** y vuelva a intentarlo.
 
 **"Cannot close the folio: … is still owed."** Cobre el saldo, o

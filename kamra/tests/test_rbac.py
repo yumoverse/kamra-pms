@@ -402,6 +402,41 @@ class RbacTestCase(IntegrationTestCase):
 		self.assertNotIn("Finance", frappe.get_roles(target))
 		self.assertIn("Front Desk", frappe.get_roles(target))
 
+	def test_staff_may_choose_any_password(self):
+		from frappe.core.doctype.user.user import test_password_strength
+		from frappe.utils import cint
+
+		from kamra.install import ensure_free_password_choice
+
+		frappe.db.set_single_value("System Settings", "enable_password_policy", 1)
+		ensure_free_password_choice()
+		self.assertEqual(
+			cint(frappe.db.get_single_value("System Settings", "enable_password_policy")), 0)
+		self.assertEqual(test_password_strength("up1234"), {})
+
+	def test_staff_sign_in_with_a_username(self):
+		from frappe.core.doctype.user.user import User
+		from frappe.utils import cint
+
+		from kamra.install import ensure_username_login
+		from kamra.staff import save_staff
+
+		ensure_username_login()
+		self.assertEqual(
+			cint(frappe.db.get_single_value("System Settings", "allow_login_using_user_name")), 1)
+		target = "rbac.named@test.local"
+		self.as_user(_user("rbac.gm@test.local", "Hotel Admin"))
+		save_staff(property=_property(HOME), email=target, full_name="Named Person",
+		           roles=json.dumps(["Front Desk"]), username="rbacnamed")
+		frappe.set_user("Administrator")  # nosemgrep: frappe-setuser -- read back the result
+		self.assertEqual(frappe.db.get_value("User", target, "username"), "rbacnamed")
+		found = User.find_by_credentials("rbacnamed", "not-the-password", validate_password=False)
+		self.assertEqual(found.name, target)
+		self.as_user(_user("rbac.gm@test.local", "Hotel Admin"))
+		with self.assertRaises(frappe.ValidationError):
+			save_staff(property=HOME, email="rbac.named2@test.local", full_name="Other Person",
+			           roles=json.dumps(["Front Desk"]), username="rbacnamed")
+
 	def test_only_a_hotel_admin_sets_job_titles(self):
 		from kamra.staff import save_staff
 		target = _user("rbac.target@test.local", "Front Desk")

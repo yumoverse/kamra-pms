@@ -1586,9 +1586,18 @@ def _net_of_included_tax(gross, rate_pct) -> float:
 def add_folio_charge(folio: str, charge_type: str, description: str,
                      amount: float, gst_rate: float = 0,
                      posting_date: str | None = None, is_alcohol: int = 0,
-                     reservation: str | None = None):
+                     reservation: str | None = None, use_given_tax: int = 0):
+	"""Post one charge on a folio.
+
+	use_given_tax: the desk extra form sends 1 so the rate on the form
+	(including 0%) is the rate on the bill. Still has to be one of the
+	country pack's allowed rates. Extra Room ignores it and uses the
+	stay's room tax. Left at 0, food & beverage keeps the pack's F&B rate.
+	"""
 	_refuse_opening_balance(charge_type)
 	prop = frappe.db.get_value("Folio", folio, "property")
+	# the extra-post form picks a rate for every line except an extra room
+	use_given = int(use_given_tax or 0) and charge_type != "Extra Room"
 	# An extra room amount uses the stay's room tax (the room type's Tax %),
 	# including a rate the country pack does not offer on other charges.
 	if charge_type == "Extra Room":
@@ -1604,11 +1613,13 @@ def add_folio_charge(folio: str, charge_type: str, description: str,
 	# the number on the form is what the guest pays when room prices already
 	# include tax; the bill still shows the tax taken out of that number
 	if rates_include_tax(prop):
-		gst_rate = _resolve_charge_gst(prop, charge_type, description,
-		                               int(is_alcohol or 0), float(gst_rate or 0))
+		if not use_given:
+			gst_rate = _resolve_charge_gst(prop, charge_type, description,
+			                               int(is_alcohol or 0), float(gst_rate or 0))
 		amount = _net_of_included_tax(amount, gst_rate)
 	return _post_folio_charge(folio, charge_type, description, amount,
-	                          gst_rate, posting_date, is_alcohol, reservation)
+	                          gst_rate, posting_date, is_alcohol, reservation,
+	                          apply_tax_rules=0 if use_given else 1)
 
 
 def _refuse_opening_balance(charge_type: str):
@@ -1625,12 +1636,17 @@ def _refuse_opening_balance(charge_type: str):
 def _post_folio_charge(folio: str, charge_type: str, description: str,
                        amount: float, gst_rate: float = 0,
                        posting_date: str | None = None, is_alcohol: int = 0,
-                       reservation: str | None = None):
+                       reservation: str | None = None, apply_tax_rules: int = 1):
 	"""Put one charge on a bill. Not whitelisted and does no amount or rate
 	check: a caller that takes an amount or rate from outside calls
 	_check_charge_amount_and_tax on it first. Code that posts rates the
 	hotel itself decided (the agent's post_stay_charge, banquet billing)
-	calls this directly."""
+	calls this directly.
+
+	apply_tax_rules: 0 keeps gst_rate as given (the desk extra form, after
+	it has already checked the rate). 1 applies the hotel's F&B and
+	service rules.
+	"""
 	_refuse_opening_balance(charge_type)
 	doc = frappe.get_doc("Folio", folio)
 	if doc.status == "Closed":
@@ -1640,8 +1656,9 @@ def _post_folio_charge(folio: str, charge_type: str, description: str,
 		             "post it to the guest folio.")
 	# tax is the hotel's rule, not the caller's guess - without this an
 	# F&B/minibar charge posted without a rate lands on the bill untaxed
-	gst_rate = _resolve_charge_gst(doc.property, charge_type, description,
-	                               int(is_alcohol or 0), float(gst_rate or 0))
+	if int(apply_tax_rules or 0):
+		gst_rate = _resolve_charge_gst(doc.property, charge_type, description,
+		                               int(is_alcohol or 0), float(gst_rate or 0))
 	from kamra.business_date import assert_transaction_date
 	from kamra.ledger import code_for_charge_type, record_charge_ledger
 	bd = assert_transaction_date(doc.property, posting_date, label="Posting date")
@@ -2289,28 +2306,38 @@ def correct_folio_charge(folio: str, charge_row: str, reason: str = "",
 @frappe.whitelist()
 @require_perm("Folio", "bill")
 def post_stay_charge(reservation: str, charge_type: str, description: str,
-                     amount: float, gst_rate: float = 0, is_alcohol: int = 0):
+                     amount: float, gst_rate: float = 0, is_alcohol: int = 0,
+                     use_given_tax: int = 0):
 	"""Post a charge to a stay letting the billing rules pick the folio -
 	corporate room/meals land on the Company folio, alcohol and anything
-	unruled lands on the guest. The agent-facing way to post charges."""
+	unruled lands on the guest. The agent-facing way to post charges.
+
+	use_given_tax: the room-panel extra form sends 1 so the picked rate
+	(including 0%) is kept. Extra Room is not included: that line uses
+	the stay's room tax when posted from the folio. Left at 0, food &
+	beverage uses the pack F&B rate.
+	"""
 	res = frappe.get_doc("Reservation", reservation)
 	if res.status not in ("Confirmed", "Checked In", "Checked Out"):
 		frappe.throw("Reservation is not active.")
 	from kamra.folio import target_folio
 	is_alcohol = 1 if int(is_alcohol or 0) else 0
+	use_given = int(use_given_tax or 0) and charge_type != "Extra Room"
 	# check what the caller sent, not the rate the hotel picks below
 	_check_charge_amount_and_tax(res.property, amount, gst_rate)
 	# GST is decided by the hotel's tax rules, not by the caller's guess:
 	# food & beverage carries the F&B rate (5% in India), not 12/18.
-	gst_rate = _resolve_charge_gst(res.property, charge_type, description,
-	                               is_alcohol, gst_rate)
+	if not use_given:
+		gst_rate = _resolve_charge_gst(res.property, charge_type, description,
+		                               is_alcohol, gst_rate)
 	from kamra.pricing import rates_include_tax
 	if rates_include_tax(res.property):
 		amount = _net_of_included_tax(amount, gst_rate)
 	folio_name = target_folio(res, charge_type, is_alcohol)
 	out = _post_folio_charge(folio_name, charge_type, description, amount,
 	                         gst_rate, is_alcohol=is_alcohol,
-	                         reservation=res.name)
+	                         reservation=res.name,
+	                         apply_tax_rules=0 if use_given else 1)
 	return {"folio": folio_name, "folio_type": out.get("folio_type"),
 	        "balance": out.get("balance")}
 
@@ -4197,10 +4224,10 @@ def _stay_balances(names: list) -> dict:
 		fields=["name", "status", "amount_after_tax", "advance_paid",
 		        "check_out_date"])}
 	folios = _guest_folio_sums(names)
-	# A guest due out has nights the night audit has not posted yet;
-	# check-out posts them before it counts what is owed, so the board does
-	# the same (and throws the postings away) rather than show a balance
-	# that check-out then refuses.
+	# A guest due out may have slept a night the audit has not posted.
+	# Check-out posts that night before it counts what is owed, so the
+	# board does the same (and throws the posting away). Tonight and later
+	# nights are not added.
 	today = getdate(nowdate())
 	due_out = [n for n, r in resv.items() if r.status == "Checked In"
 	           and r.check_out_date and getdate(r.check_out_date) <= today]
@@ -4252,12 +4279,13 @@ def _guest_folio_sums(names: list) -> dict:
 
 
 def _checkout_projection(names: list) -> dict:
-	"""Guest-folio sums as they will stand at check-out: every remaining
-	night posted by the same writer check-out uses (post_remaining_nights),
-	inside a savepoint that is rolled back. Nothing is kept - not the
-	charges, the ledger lines, nor the realtime pings their saves queue -
-	so this is a read. Falls back to the posted figures on any error."""
-	from kamra.folio import post_remaining_nights
+	"""Guest-folio sums as they will stand at check-out: a slept night the
+	folio does not have yet, posted by the same writer check-out uses
+	(post_checkout_nights), inside a savepoint that is rolled back.
+	Nothing is kept - not the charges, the ledger lines, nor the realtime
+	pings their saves queue - so this is a read. Falls back to the posted
+	figures on any error."""
+	from kamra.folio import post_checkout_nights
 
 	db = frappe.db
 	queues = (db.before_commit, db.after_commit, db.after_rollback)
@@ -4268,7 +4296,7 @@ def _checkout_projection(names: list) -> dict:
 	db.savepoint(sp)
 	try:
 		for name in names:
-			post_remaining_nights(frappe.get_doc("Reservation", name))
+			post_checkout_nights(frappe.get_doc("Reservation", name))
 		return _guest_folio_sums(names)
 	except Exception:
 		frappe.log_error(title="Kamra: check-out balance projection")
@@ -4667,6 +4695,8 @@ def reservation_detail(reservation: str):
 			# undo check-in: same business day, nothing on the bill (reverse_check_in)
 			"can_reverse_check_in": res.status == "Checked In"
 			and not _reverse_check_in_blocker(res),
+			"can_delete": bool(frappe.has_permission(
+				"Reservation", "delete", ignore_share_permissions=True)),
 		},
 		# Warnings are NOT capabilities, and they live apart on purpose. A
 		# missing ID must never appear in `actions` - the guest is standing
@@ -4844,8 +4874,8 @@ def check_in(reservation: str, room: str | None = None,
 	"""Check the guest in: the last step of the guided check-in.
 
 	Hard gate: a room must be assigned (or passed here). Soft-required
-	steps (ID, deposit, registration card, …) may still be open — the desk
-	is warned and finishes them later. kamra.checkin.check_in_readiness
+	steps (ID, deposit, …) may still be open — the desk is warned and
+	finishes them later. Charges to the room are allowed on every stay. kamra.checkin.check_in_readiness
 	lists hard blockers and pending backfill. Records who checked the guest
 	in and when; a connected door-lock system then makes the keys recorded
 	in the Keys step.
@@ -4880,6 +4910,7 @@ def check_in(reservation: str, room: str | None = None,
 		assert_ready(doc, room=room)
 	if room:
 		doc.room = room
+	doc.room_charges_allowed = 1
 	doc.status = "Checked In"
 	doc.save(ignore_permissions=True)
 	from kamra.savings import log_action
@@ -4928,6 +4959,7 @@ def walk_in(property: str, room_type: str, room: str, check_out_date: str,
             ota_ref: str | None = None,
             ota_total: float = 0,
             ota_commission_pct: float | None = None,
+            ota_commission_amount: float | None = None,
             night_prices=None):
 	"""Walk-in in one step: book, register the ID, check into the chosen
 	room and take the money - the counter flow that used to be four screens.
@@ -4946,8 +4978,9 @@ def walk_in(property: str, room_type: str, room: str, check_out_date: str,
 	booking, not a walk-in.
 
 	An OTA guest who books and arrives the same day is a walk-in booked
-	via that site: booked_via / ota_ref / ota_total / ota_commission_pct
-	work as in create_booking (the stay's source is then OTA). night_prices
+	via that site: booked_via / ota_ref / ota_total / ota_commission_pct /
+	ota_commission_amount work as in create_booking (the stay's source is
+	then OTA). night_prices
 	books nights at the desk's own prices, as in create_booking."""
 	from kamra.crs import assert_property_access
 	from kamra.localization import pack_for, payment_modes, validate_id_type
@@ -4995,7 +5028,8 @@ def walk_in(property: str, room_type: str, room: str, check_out_date: str,
 		blacklist_override_reason=blacklist_override_reason,
 		credit_override_reason=credit_override_reason,
 		booked_via=booked_via, ota_ref=ota_ref, ota_total=ota_total,
-		ota_commission_pct=ota_commission_pct, night_prices=night_prices)
+		ota_commission_pct=ota_commission_pct,
+		ota_commission_amount=ota_commission_amount, night_prices=night_prices)
 	reservation = booked["reservation"]
 	folio_filter = {"reservation": reservation, "folio_type": "Guest"}
 
@@ -5377,6 +5411,25 @@ def cancel_reservation(reservation: str, reason: str = "Guest request",
 	                  issue_credit_note=issue_credit_note)
 
 
+@frappe.whitelist(methods=["POST"])
+@require_perm("Reservation", "delete")
+def delete_reservation(reservation: str):
+	"""Delete a reservation and every financial document posted on it.
+
+	Folios, charges, payments, ledger entries, deposits, till receipts and
+	room charges go with the stay. The room is released if the guest was
+	still checked in. Cancellation is the path that keeps the bill; this
+	one removes it. Earlier action-log rows stay, so the delete itself
+	remains on the record. Hotel Admin and System Manager hold Reservation
+	delete.
+	"""
+	name = frappe.db.get_value("Reservation", reservation, "name")
+	if not name:
+		frappe.throw(_("Reservation {0} does not exist.").format(reservation))
+	frappe.delete_doc("Reservation", name, force=True, ignore_permissions=True)
+	return {"deleted": name}
+
+
 @frappe.whitelist()
 @require_perm("Reservation", "handle_stays")
 def cancellation_letter(reservation: str):
@@ -5415,8 +5468,9 @@ def cancellation_letter(reservation: str):
 def _assert_settled(doc, credit_override_reason: str | None = None) -> list[dict]:
 	"""A guest never departs owing money, or owed it (issue #132).
 
-	Every night is posted first, because night audit may not have run for the
-	last one. Only what the company pays moves to the city ledger: the stay's
+	A night already slept but missing from the folio is posted first (night
+	audit may not have run). Today and later nights are not added: the bill
+	stays the folio. Only what the company pays moves to the city ledger: the stay's
 	Company folio, or the group master when the group's company has credit.
 	The guest's own folios (Guest, Extra) - liquor, extras, anything the
 	billing rules left on the guest - are the guest's to settle, so a balance
@@ -5431,10 +5485,10 @@ def _assert_settled(doc, credit_override_reason: str | None = None) -> list[dict
 	if frappe.flags.allow_unsettled_checkout:
 		return []
 	from kamra.checkout import settlement_position
-	from kamra.folio import post_remaining_nights
+	from kamra.folio import post_checkout_nights
 	from kamra.localization import pack_for
 
-	post_remaining_nights(doc)
+	post_checkout_nights(doc)
 	symbol = pack_for(doc.property).locale(
 		frappe.get_cached_doc("Property", doc.property)).get("currency_symbol", "")
 	# the one judgement of what is owed either way, shared with the desk's
@@ -5479,8 +5533,9 @@ def _assert_settled(doc, credit_override_reason: str | None = None) -> list[dict
 def checkout_context(reservation: str):
 	"""Everything the guided check-out needs in one round trip, without
 	changing anything: each folio with its lines and invoice, as it will
-	stand once check-out posts the remaining nights (worked out inside a
-	savepoint that is always rolled back), bills not on the folio yet (open
+	stand once check-out posts a slept night the folio does not have yet
+	(worked out inside a savepoint that is always rolled back; today and
+	later nights are not added), bills not on the folio yet (open
 	restaurant orders, laundry), a late check-out, what the guest owes
 	(`collect`) or is owed (`refunds`: a held security deposit first, through
 	its own refund path), what moves to the city ledger and its credit
@@ -5692,8 +5747,10 @@ def check_out(reservation: str, credit_override_reason: str | None = None,
 	Leaving before the booked date: pass `early_reason` and the stay is
 	first shortened to today with the property's early-departure charge
 	(early_departure, below). Without it, a property whose charge is not
-	"All Nights" refuses, so unused nights are never billed by accident;
-	under "All Nights" every booked night is billed as before."""
+	"All Nights" refuses, so unused nights are never billed by accident.
+	The bill itself stays the folio: a night that has not started is not
+	posted here. Under "All Nights", skipping the reason leaves those
+	nights off the bill."""
 	doc = frappe.get_doc("Reservation", reservation)
 	from kamra.checkout import apply_early_departure, early_departure_plan
 	if (early_reason or "").strip():
@@ -5959,6 +6016,37 @@ def availability_calendar(property: str, start_date: str | None = None, days: in
 
 @frappe.whitelist()
 @require_perm("Room", "view_tape")
+def bed_board(property: str, start_date: str | None = None, days: int = 14):
+	"""Beds, rooms and the nightly rate, one row of dates per room type.
+
+	Availability and the rate come from availability_calendar. Changing a
+	rate is set_room_rate, not a number typed straight onto the room type."""
+	board = availability_calendar(property, start_date, days)
+	meta = {
+		rt.name: rt for rt in frappe.get_all(
+			"Room Type", filters={"property": property},
+			fields=["name", "room_category"])}
+	owned: dict[str, list] = {}
+	for room in frappe.get_all(
+			"Room", filters={"property": property},
+			fields=["room_type", "dorm_group", "housekeeping_status"]):
+		owned.setdefault(room.room_type, []).append(room)
+	for row in board["room_types"]:
+		rooms = owned.get(row["room_type"], [])
+		groups = {r.dorm_group for r in rooms if r.dorm_group}
+		ungrouped = sum(1 for r in rooms if not r.dorm_group)
+		info = meta.get(row["room_type"])
+		row["room_category"] = (info.room_category if info and info.room_category
+		                        else "Private")
+		row["beds"] = len(rooms) or int(row["total_rooms"] or 0)
+		row["physical_rooms"] = (len(groups) + ungrouped) or row["beds"]
+		row["out_of_order"] = sum(
+			1 for r in rooms if r.housekeeping_status == "Out of Order")
+	return board
+
+
+@frappe.whitelist()
+@require_perm("Room", "view_tape")
 def tape_chart(property: str, start_date: str | None = None, days: int = 14):
 	"""Rooms × dates grid with reservation bars - the front desk's home."""
 	from frappe.utils import getdate
@@ -5991,7 +6079,7 @@ def tape_chart(property: str, start_date: str | None = None, days: int = 14):
 		        "check_in_date", "check_out_date", "is_day_use", "adults",
 		        "planned_check_in_time", "planned_check_out_time",
 		        "precheckin_status", "source", "booking_type", "company",
-		        "travel_agent", "group_booking"],
+		        "travel_agent", "group_booking", "special_requests"],
 	)
 	# VIP flag rides in from the guest profile (one lookup per distinct guest)
 	guests = {b.guest for b in bookings if b.guest}
@@ -6075,6 +6163,106 @@ def tape_chart(property: str, start_date: str | None = None, days: int = 14):
 		"rooms": rooms,
 		"position": position,
 		"conflicts": conflicts,
+	}
+
+
+def _blokaj_nights(stay, dates: list[str]) -> list[str]:
+	"""Nights in `dates` this stay occupies. Day use takes its arrival day."""
+	ci, co = str(stay.check_in_date), str(stay.check_out_date)
+	if stay.is_day_use:
+		return [ci] if ci in dates else []
+	return [d for d in dates if ci <= d < co]
+
+
+@frappe.whitelist()
+@require_perm("Room", "view_tape")
+def blokaj_chart(property: str, end_date: str | None = None):
+	"""Rooms × every night of the calendar month containing `end_date`
+	(this month when omitted).
+
+	The window can sit in the past or the future. Checked-out stays stay
+	on the grid, so the desk can see which room was occupied on which
+	night. Active stays with no room yet come back as `unassigned`;
+	placing one uses move_reservation."""
+	from frappe.utils import get_first_day, get_last_day
+	anchor = getdate(end_date or nowdate())
+	start = getdate(get_first_day(anchor))
+	end = getdate(get_last_day(anchor))
+	dates = [str(add_days(start, i)) for i in range((end - start).days + 1)]
+	window_end = add_days(end, 1)
+
+	rooms = frappe.get_all(
+		"Room", filters={"property": property},
+		fields=["name", "room_number", "room_type", "floor"],
+		order_by="room_number asc",
+	)
+	rt_names = {
+		rt.name: rt.room_type_name for rt in frappe.get_all(
+			"Room Type", filters={"property": property},
+			fields=["name", "room_type_name"])}
+	for r in rooms:
+		r["room_type_name"] = rt_names.get(r.room_type, r.room_type)
+
+	stays = frappe.get_all(
+		"Reservation",
+		filters={
+			"property": property,
+			"status": ("in", ["Confirmed", "Checked In", "Checked Out"]),
+			"check_in_date": ("<", window_end),
+			"check_out_date": (">=", start),
+		},
+		fields=["name", "room", "guest_name", "status", "room_type",
+		        "check_in_date", "check_out_date", "is_day_use"],
+	)
+
+	def pack(stay):
+		return {
+			"name": stay.name,
+			"guest_name": stay.guest_name,
+			"status": stay.status,
+			"room_type": stay.room_type,
+			"room_type_name": rt_names.get(stay.room_type, stay.room_type),
+			"check_in_date": str(stay.check_in_date),
+			"check_out_date": str(stay.check_out_date),
+			"is_day_use": 1 if stay.is_day_use else 0,
+		}
+
+	by_room: dict[str, list] = {}
+	unassigned = []
+	for stay in stays:
+		if not _blokaj_nights(stay, dates):
+			continue
+		row = pack(stay)
+		if stay.room:
+			by_room.setdefault(stay.room, []).append(row)
+		elif stay.status in ("Confirmed", "Checked In"):
+			unassigned.append(row)
+
+	blocks = frappe.get_all(
+		"Room Block",
+		filters={
+			"property": property, "block_status": "Active",
+			"from_date": ("<", window_end), "to_date": (">", start),
+		},
+		fields=["name", "room", "reason", "from_date", "to_date", "note"],
+	)
+	blocks_by_room: dict[str, list] = {}
+	for block in blocks:
+		blocks_by_room.setdefault(block.room, []).append({
+			"name": block.name,
+			"reason": block.reason,
+			"from_date": str(block.from_date),
+			"to_date": str(block.to_date),
+			"note": block.note,
+		})
+	for room in rooms:
+		room["bookings"] = by_room.get(room.name, [])
+		room["blocks"] = blocks_by_room.get(room.name, [])
+
+	unassigned.sort(key=lambda s: (s["check_in_date"], s["guest_name"] or ""))
+	return {
+		"start": str(start), "end": str(end), "dates": dates,
+		"rooms": rooms, "unassigned": unassigned,
 	}
 
 
@@ -6377,7 +6565,7 @@ def tape_chart_hourly(property: str, date: str | None = None):
 		fields=["name", "room", "guest", "guest_name", "status", "is_day_use",
 		        "check_in_date", "check_out_date", "planned_check_in_time",
 		        "planned_check_out_time", "source", "booking_type", "company",
-		        "group_booking", "travel_agent"])
+		        "group_booking", "travel_agent", "special_requests"])
 	vipset = set(frappe.get_all(
 		"Guest", filters={"name": ("in", [r.guest for r in rows if r.guest] or [""]),
 		                  "vip": 1}, pluck="name"))
@@ -6506,8 +6694,16 @@ def move_reservation(reservation: str, new_room: str,
 
 
 def _can_set_rate() -> bool:
-	# the same people who may set room rates (set_room_rate)
+	# the rate card and a group's negotiated rate (set_room_rate)
 	return _is_admin() or "Revenue Manager" in frappe.get_roles()
+
+
+def _can_edit_stay_price() -> bool:
+	"""Who may type the price of a stay (a night on a booking, a room move).
+	Every staff role that can open a reservation holds this; the rate card
+	stays with Revenue Manager and Hotel Admin."""
+	return bool(frappe.has_permission(
+		"Reservation", "edit_stay_price", ignore_share_permissions=True))
 
 
 def _check_night_prices(property: str, room_type: str, check_in_date: str,
@@ -6525,8 +6721,8 @@ def _check_night_prices(property: str, room_type: str, check_in_date: str,
 	typed = normalize_night_prices(night_prices, check_in_date, check_out_date)
 	if not typed:
 		return {}
-	if not _can_set_rate():
-		frappe.throw(_("Only a Revenue Manager or Hotel Admin can set nightly prices."),
+	if not _can_edit_stay_price():
+		frappe.throw(_("You cannot change nightly prices."),
 		             frappe.PermissionError)
 	if voucher_code:
 		refuse_with_night_prices(_("a voucher"))
@@ -6580,8 +6776,8 @@ def _move_price(res, new_type: str | None, rate_mode: str,
 		          needs_confirmation=False, reprices=False)
 		return pv
 	if rate_mode == "custom":
-		if not _can_set_rate():
-			frappe.throw(_("Only a Revenue Manager or Hotel Admin can enter a new rate."),
+		if not _can_edit_stay_price():
+			frappe.throw(_("You cannot enter a new rate."),
 			             frappe.PermissionError)
 		if float(agreed_rate or 0) <= 0:
 			frappe.throw(_("Enter the new nightly rate."))
@@ -6718,7 +6914,7 @@ def room_move_preview(reservation: str, new_room: str,
 		"nights": pv["nights"],
 		"auto_price": pv["auto_price"],
 		"in_house": res.status == "Checked In",
-		"can_set_rate": _can_set_rate(),
+		"can_set_rate": _can_edit_stay_price(),
 	}
 
 
@@ -6847,7 +7043,7 @@ def _shown_night_price(property: str, rate, gst) -> float:
 
 
 @frappe.whitelist(methods=["POST"])
-@require_perm("Rate Plan", "set_rates")
+@require_perm("Reservation", "edit_stay_price")
 def set_stay_night_rates(reservation: str, night_prices,
                          confirm_price: int = 0):
 	"""Change the nightly room prices on a stay that is already booked.
@@ -6933,7 +7129,6 @@ def set_stay_night_rates(reservation: str, night_prices,
 	if needs and not cint(confirm_price):
 		return preview
 
-	# Finance / Revenue may hold set_rates without write on Reservation.
 	# The gate is this endpoint. correct_charged_nights makes an already
 	# posted night follow the price just typed, instead of keeping the old line.
 	doc.flags.correct_charged_nights = True
@@ -7095,8 +7290,20 @@ def booking_options(property: str):
 		"ota_channels": _ota_channels(property),
 		"ota_commission": channel_commission_pcts(),
 		# who may type a night's price on the booking screen (night_prices)
-		"can_set_rate": _can_set_rate(),
+		"can_set_rate": _can_edit_stay_price(),
 	}
+
+
+# Keyed-in bookings from these sites are matched later on this number
+# (modify, cancel, a second email of the same stay). Other sites may
+# still be entered without one.
+_OTA_NUMBER_REQUIRED = frozenset({"Booking.com", "Hostelworld"})
+
+
+def _require_ota_number(via: str | None, ota_ref: str | None) -> None:
+	"""Booking.com and Hostelworld need the channel's own booking number."""
+	if via in _OTA_NUMBER_REQUIRED and not ota_ref:
+		frappe.throw(_("Enter the OTA booking number for {0}.").format(via))
 
 
 def _refuse_taken_ota_ref(property: str, ota_ref: str | None,
@@ -7268,6 +7475,50 @@ def cancellation_outlook(property: str, room_type: str, check_in_date: str,
 			        "non_refundable_season": None}
 	return {"free_now": True, "free_until": None, "fee_basis": "None",
 	        "fee_label": "", "non_refundable_season": None}
+
+
+def apply_guest_name(guest: str, full_name: str) -> dict:
+	"""Correct the name typed at booking. The profile stores it as first and
+	last name (full_name is derived on save), and every stay and folio that
+	copies the name follows. Other stays of the same guest change with it."""
+	name = " ".join((full_name or "").split())
+	if len(name) < 2:
+		frappe.throw(_("Enter the guest's name."))
+	parts = name.split(" ", 1)
+	first = parts[0]
+	last = parts[1] if len(parts) > 1 else ""
+	if len(first) > 140 or len(last) > 140:
+		frappe.throw(_("That name is too long."))
+	doc = frappe.get_doc("Guest", guest)
+	previous = doc.full_name or ""
+	if (doc.first_name or "") == first and (doc.last_name or "") == last and previous == name:
+		return {"full_name": name, "changed": 0, "previous": previous, "stays": 0}
+	doc.first_name = first
+	doc.last_name = last
+	doc.save(ignore_permissions=True)
+	new = doc.full_name
+	for doctype in ("Reservation", "Folio"):
+		frappe.db.sql(  # nosemgrep: frappe-sql-format-injection -- values are parameterized; interpolated text is a constant or whitelisted identifier, not user input
+			f"UPDATE `tab{doctype}` SET guest_name = %s WHERE guest = %s",
+			(new, guest))
+	stays = frappe.db.count("Reservation", {"guest": guest})
+	return {"full_name": new, "changed": 1, "previous": previous, "stays": stays}
+
+
+@frappe.whitelist(methods=["POST"])
+@require_perm("Reservation", "handle_stays")
+def rename_stay_guest(reservation: str, full_name: str):
+	"""Change the guest name entered on a booking. The guest profile and
+	every folio and stay that uses it take the new name."""
+	res = frappe.get_doc("Reservation", reservation)
+	if not res.guest:
+		frappe.throw(_("This booking has no guest profile."))
+	out = apply_guest_name(res.guest, full_name)
+	if out["changed"]:
+		from kamra.savings import log_action
+		log_action("guest_name", "Reservation", res.name, res.property,
+		           rationale=f"Guest name {out['previous']} → {out['full_name']}")
+	return out
 
 
 def _phone_for(raw: str | None, property: str | None) -> str:
@@ -7561,6 +7812,7 @@ def create_booking(property: str, room_type: str, check_in_date: str,
                    ota_ref: str | None = None,
                    ota_total: float = 0,
                    ota_commission_pct: float | None = None,
+                   ota_commission_amount: float | None = None,
                    marketing_consent: int = 0,
                    market_segment: str | None = None,
                    night_prices=None):
@@ -7592,7 +7844,17 @@ def create_booking(property: str, room_type: str, check_in_date: str,
 	at the rate card; the booking is then priced by hand (auto_price off),
 	each typed night is locked in night_rates and logged. Only a Revenue
 	Manager or Hotel Admin may; a voucher, rate plan, company plan, OTA
-	total or group block rate with typed nights is refused."""
+	total or group block rate with typed nights is refused.
+
+	An OTA booking keyed from the channel's email can pass
+	`ota_commission_amount`: the currency the channel keeps. The stay is
+	still billed at `ota_total` (what the guest paid). For Hostelworld that
+	is the guest's payment minus what the hostel receives (324000 paid,
+	226800 to the hostel, so Hostelworld keeps 97200). It wins over
+	`ota_commission_pct` and the site's default percent, including 0. A
+	negative amount, or one larger than `ota_total`, is refused.
+	Booking.com and Hostelworld also require `ota_ref` (the number in
+	the channel email); a booking without it is refused."""
 	from kamra.crs import assert_property_access
 	from kamra.kamra.doctype.reservation.reservation import lock_property_for_inventory
 	from kamra.reservation_state import find_by_idempotency, lock_sius_for_booking
@@ -7631,9 +7893,20 @@ def create_booking(property: str, room_type: str, check_in_date: str,
 	                                   lock_channel_rates, set_ota_commission)
 	via = canonical_channel(booked_via)
 	ota_ref = (ota_ref or "").strip() or None
+	_require_ota_number(via, ota_ref)
 	if via:
 		source = "OTA"
-		if ota_commission_pct in (None, ""):
+		if ota_commission_amount not in (None, ""):
+			ota_commission_amount = round(float(ota_commission_amount), 2)
+			if ota_commission_amount < 0:
+				frappe.throw(_("Commission cannot be negative."))
+			gross = round(float(ota_total or 0), 2)
+			# a cent of split rounding on a multi-room share is allowed
+			if gross > 0 and ota_commission_amount > gross + 0.02:
+				frappe.throw(_(
+					"The channel keeps more than the guest paid. "
+					"Enter what the guest paid and what the property receives."))
+		elif ota_commission_pct in (None, ""):
 			ota_commission_pct = channel_commission_pcts().get(via)
 	_refuse_taken_ota_ref(property, ota_ref, group_booking)
 
@@ -7904,7 +8177,10 @@ def create_booking(property: str, room_type: str, check_in_date: str,
 			payload["guest"] = guest
 			doc = frappe.get_doc(payload)
 	if via:
-		set_ota_commission(doc, ota_commission_pct)
+		if ota_commission_amount not in (None, ""):
+			set_ota_commission(doc, amount=ota_commission_amount)
+		else:
+			set_ota_commission(doc, ota_commission_pct)
 	if typed:
 		_record_night_prices(doc, typed)
 
@@ -7986,6 +8262,20 @@ def waitlist_ready(property: str):
 	return ready
 
 
+def _proportional_shares(total: float, weights: list[float]) -> list[float]:
+	"""Split `total` across `weights`. The last share absorbs rounding."""
+	if not weights:
+		return []
+	weights = [float(w) for w in weights]
+	whole = sum(weights)
+	if not whole:
+		weights = [1.0] * len(weights)
+		whole = float(len(weights))
+	shares = [round(float(total) * w / whole, 2) for w in weights]
+	shares[-1] = round(float(total) - sum(shares[:-1]), 2)
+	return shares
+
+
 @frappe.whitelist()
 @require_perm("Group Booking", "book_group")
 def create_group_booking(property: str, group_name: str, check_in_date: str,
@@ -7998,6 +8288,7 @@ def create_group_booking(property: str, group_name: str, check_in_date: str,
                          ota_ref: str | None = None,
                          ota_total: float = 0,
                          ota_commission_pct: float | None = None,
+                         ota_commission_amount: float | None = None,
                          group_type: str | None = None,
                          master_index: int | None = None,
                          master_pays: str | None = None,
@@ -8019,7 +8310,9 @@ def create_group_booking(property: str, group_name: str, check_in_date: str,
 	Booked via an OTA (see create_booking): every room carries the site and
 	the one OTA reference, and the sold total (`ota_total`, tax included) is
 	split across the rooms in proportion to their rate-card prices, each
-	room locked to its share."""
+	room locked to its share. `ota_commission_amount` is what the channel
+	keeps on the whole booking and is split the same way. Booking.com and
+	Hostelworld require `ota_ref` before the group is created."""
 	if isinstance(rooms, str):
 		rooms = json.loads(rooms)
 	lines = [spec for spec in rooms for _n in range(int(spec.get("count", 1)))]
@@ -8029,11 +8322,24 @@ def create_group_booking(property: str, group_name: str, check_in_date: str,
 		frappe.throw(_("master_pays must be one of: {0}").format(
 			", ".join(COMPANY_BILLING_DEFAULTS)))
 
+	from kamra.channel_manager import canonical_channel
 	ota_ref = (ota_ref or "").strip() or None
-	_refuse_taken_ota_ref(property, ota_ref)  # before the group is made
+	# before the group is made: a missing number must not leave an empty group
+	_require_ota_number(canonical_channel(booked_via), ota_ref)
+	_refuse_taken_ota_ref(property, ota_ref)
 	shares = [0.0] * len(lines)
+	comm_shares: list[float | None] = [None] * len(lines)
 	total = float(ota_total or 0) if booked_via else 0
-	if total > 0 and lines:
+	commission = None
+	if booked_via and ota_commission_amount not in (None, ""):
+		commission = round(float(ota_commission_amount), 2)
+		if commission < 0:
+			frappe.throw(_("Commission cannot be negative."))
+		if total > 0 and commission > total + 0.02:
+			frappe.throw(_(
+				"The channel keeps more than the guest paid. "
+				"Enter what the guest paid and what the property receives."))
+	if lines and (total > 0 or commission is not None):
 		weights = [float(get_quote(
 			property, spec["room_type"], check_in_date, check_out_date,
 			adults=int(spec.get("adults", 2)),
@@ -8042,9 +8348,10 @@ def create_group_booking(property: str, group_name: str, check_in_date: str,
 			company=company).get("amount_after_tax") or 0) for spec in lines]
 		if not sum(weights):
 			weights = [1.0] * len(lines)
-		for i, w in enumerate(weights):
-			shares[i] = round(total * w / sum(weights), 2)
-		shares[-1] = round(total - sum(shares[:-1]), 2)  # rounding
+		if total > 0:
+			shares = _proportional_shares(total, weights)
+		if commission is not None:
+			comm_shares = _proportional_shares(commission, weights)
 
 	# Nights a room was priced by hand are checked for every room before the
 	# group is made: a refusal must stop the booking, not show up later as a
@@ -8076,7 +8383,7 @@ def create_group_booking(property: str, group_name: str, check_in_date: str,
 
 	created, skipped = [], []
 	main = None
-	for i, (spec, share) in enumerate(zip(lines, shares, strict=True)):
+	for i, (spec, share, comm) in enumerate(zip(lines, shares, comm_shares, strict=True)):
 		try:
 			res = create_booking(
 				property=property,
@@ -8097,6 +8404,7 @@ def create_group_booking(property: str, group_name: str, check_in_date: str,
 				ota_ref=ota_ref,
 				ota_total=share,
 				ota_commission_pct=ota_commission_pct,
+				ota_commission_amount=comm,
 				night_prices=spec.get("night_prices"),
 				stay_details=stay_details,
 			)

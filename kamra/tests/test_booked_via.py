@@ -145,6 +145,63 @@ class BookedViaTestCase(IntegrationTestCase):
 			           commission=99))["reservation"])
 		self.assertEqual(float(r.commission_amount), 99)
 
+	def test_typed_commission_is_the_difference_not_a_percent(self):
+		"""Hostelworld: guest paid 324000, hostel receives 226800, channel keeps 97200.
+		A 15% default must not replace that difference."""
+		site = self.ota(pct=15)
+		r = frappe.get_doc("Reservation", self.book(
+			booked_via=site, ota_total=324000, ota_commission_amount=97200)["reservation"])
+		pre = sum(float(n.rate) for n in r.night_rates)
+		self.assertAlmostEqual(float(r.amount_after_tax), 324000, places=2)
+		self.assertAlmostEqual(float(r.commission_amount), 97200, places=2)
+		self.assertNotAlmostEqual(float(r.commission_amount), round(pre * 0.15, 2), places=2)
+		r.save(ignore_permissions=True)
+		self.assertAlmostEqual(float(r.reload().commission_amount), 97200, places=2)
+		# a typed zero beats the default percent
+		r = frappe.get_doc("Reservation", self.book(
+			booked_via=site, ota_total=324000, ota_commission_amount=0)["reservation"])
+		self.assertEqual(float(r.commission_amount or 0), 0)
+
+	def test_commission_above_what_the_guest_paid_is_refused(self):
+		self.assertRaises(frappe.ValidationError, self.book,
+		                  booked_via="Hostelworld", ota_ref="HW-OVER",
+		                  ota_total=324000, ota_commission_amount=400000)
+		self.assertRaises(frappe.ValidationError, self.book,
+		                  booked_via="Hostelworld", ota_ref="HW-NEG",
+		                  ota_total=324000, ota_commission_amount=-1)
+
+	def test_booking_and_hostelworld_need_an_ota_number(self):
+		for site in ("Booking.com", "booking", "Hostelworld", "hostelworld.com", "hw"):
+			self.assertRaisesRegex(
+				frappe.ValidationError, "OTA booking number",
+				self.book, booked_via=site)
+			self.assertRaisesRegex(
+				frappe.ValidationError, "OTA booking number",
+				self.group, booked_via=site)
+		# another site can still be keyed without a reference
+		r = frappe.get_doc("Reservation", self.book(booked_via="Agoda")["reservation"])
+		self.assertEqual(r.channel, "Agoda")
+		self.assertFalse(r.ota_ref)
+		from kamra.api import walk_in
+		room = frappe.get_all("Room", filters={"property": self.property}, pluck="name")[0]
+		self.assertRaisesRegex(
+			frappe.ValidationError, "OTA booking number",
+			walk_in, self.property, self.room_type, room,
+			str(add_days(nowdate(), 1)), "Walk Via",
+			booked_via="Booking.com", defer_check_in=1)
+
+	def test_group_splits_a_typed_commission(self):
+		out = self.group(booked_via="Hostelworld", ota_ref="HW-" + frappe.generate_hash(length=6),
+		                 ota_total=324000, ota_commission_amount=97200)
+		self.assertEqual(out["skipped"], [])
+		rs = [frappe.get_doc("Reservation", n) for n in out["created"]]
+		self.assertEqual(len(rs), 2)
+		self.assertAlmostEqual(sum(float(r.amount_after_tax) for r in rs), 324000, places=2)
+		self.assertAlmostEqual(sum(float(r.commission_amount) for r in rs), 97200, places=2)
+		for r in rs:
+			self.assertAlmostEqual(float(r.amount_after_tax), 162000, places=2)
+			self.assertAlmostEqual(float(r.commission_amount), 48600, places=2)
+
 	def test_commission_report_groups_by_channel(self):
 		from kamra.reports import contribution
 		site = self.ota(pct=10)

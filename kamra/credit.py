@@ -341,13 +341,13 @@ def checkout_credit_preview(reservation: str):
 	would move to, so the desk can warn, or ask Finance / a Hotel Admin to
 	override a block. Check-out re-runs the same check itself.
 
-	Check-out first posts any night not yet on the folio, so the preview
-	does the same inside a savepoint it rolls back - the amounts match
-	what check-out will move, and nothing is written."""
-	from kamra.folio import post_remaining_nights
+	Check-out first posts a slept night missing from the folio, so the
+	preview does the same inside a savepoint it rolls back - the amounts
+	match what check-out will move, and nothing is written."""
+	from kamra.folio import post_checkout_nights
 	frappe.db.savepoint("kamra_credit_preview")
 	try:
-		post_remaining_nights(frappe.get_doc("Reservation", reservation))
+		post_checkout_nights(frappe.get_doc("Reservation", reservation))
 		checks = [_for_ui(c) for c in checkout_credit_checks(reservation)]
 	finally:
 		frappe.db.rollback(save_point="kamra_credit_preview")

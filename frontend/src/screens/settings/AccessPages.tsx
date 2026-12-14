@@ -83,7 +83,8 @@ export function StaffPage() {
         (!roleFilter || r.roles.includes(roleFilter)) &&
         (!needle ||
           r.full_name.toLowerCase().includes(needle) ||
-          r.email.toLowerCase().includes(needle)),
+          r.email.toLowerCase().includes(needle) ||
+          (r.username || "").toLowerCase().includes(needle)),
     )
   }, [rows, q, roleFilter, showInactive])
 
@@ -96,7 +97,7 @@ export function StaffPage() {
           <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400" aria-hidden />
           <input
             className={cn(inputCls, "ps-9")}
-            placeholder={t("Search name or email")}
+            placeholder={t("Search name, email or username")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             aria-label={t("Search staff")}
@@ -152,7 +153,7 @@ export function StaffPage() {
                       {!Number(r.enabled) && <Badge tone="zinc">{t("Deactivated")}</Badge>}
                     </p>
                     <p className="truncate text-xs text-zinc-500">
-                      {r.job_title ? `${translate(r.job_title)} · ${r.email}` : r.email}
+                      {[r.username, r.job_title ? translate(r.job_title) : "", r.email].filter(Boolean).join(" · ")}
                     </p>
                   </div>
                   <div className="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-wrap gap-1 md:col-span-1 md:col-start-auto md:row-start-auto">
@@ -253,6 +254,7 @@ function StaffSheet({
   const { t } = useT()
   const [f, setF] = useState<StaffInput>({
     email: row?.email ?? "",
+    username: row?.username ?? "",
     full_name: row?.full_name ?? "",
     job_title: row?.job_title ?? "",
     roles: row?.roles ?? [],
@@ -292,7 +294,7 @@ function StaffSheet({
   return (
     <Sheet
       title={(row ? t("Manage access") : t("Add staff"))}
-      description={(row ? row.email : t("They sign in with this email."))}
+      description={(row ? row.email : t("They sign in with this email or a username."))}
       onClose={onClose}
       footer={
         <div className="flex w-full items-center gap-2">
@@ -334,6 +336,24 @@ function StaffSheet({
               disabled={!!row}
               onChange={(e) => setF({ ...f, email: e.target.value })}
             />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-zinc-700">{t("Username")}</span>
+            <input
+              className={inputCls}
+              type="text"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={f.username}
+              disabled={row?.is_self}
+              placeholder={t("e.g. ravi")}
+              onChange={(e) => setF({ ...f, username: e.target.value.trim() })}
+            />
+            <span className="mt-1 block text-xs text-zinc-500">
+              {t("They can sign in with this username or their email. Leave blank and Kamra uses their first name.")}
+            </span>
           </label>
         </div>
 

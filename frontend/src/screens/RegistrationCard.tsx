@@ -118,6 +118,91 @@ function Row(props: { label: string; value?: string | null }) {
   )
 }
 
+function EditableGuestName(props: {
+  reservation: string
+  value: string
+  onSaved: (full_name: string) => void
+}) {
+  useUILanguage()
+  const [editing, setEditing] = useState(false)
+  const [val, setVal] = useState(props.value)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!editing) setVal(props.value)
+  }, [props.value, editing])
+
+  async function save() {
+    const next = val.trim()
+    if (next.length < 2) {
+      setError(translate("Enter the guest's name."))
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const out = await call<{ full_name: string }>("kamra.api.rename_stay_guest", {
+        reservation: props.reservation,
+        full_name: next,
+      })
+      props.onSaved(out.full_name || next)
+      setEditing(false)
+    } catch (e) {
+      setError(serverError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex border-b border-zinc-200 py-1.5 text-sm">
+      <span className="w-40 shrink-0 text-zinc-500">{translate("Name")}</span>
+      {editing ? (
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1 print:hidden">
+          <input
+            className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
+            value={val}
+            aria-label={translate("Guest name")}
+            onChange={(e) => setVal(e.target.value)}
+          />
+          <Button
+            variant="outline"
+            className="!px-2 !py-1 text-xs"
+            disabled={busy}
+            onClick={() => void save()}
+          >
+            {busy ? "…" : translate("Save")}
+          </Button>
+          <button
+            type="button"
+            className="text-xs text-zinc-400"
+            disabled={busy}
+            onClick={() => setEditing(false)}
+          >
+            ✕
+          </button>
+          {error && <span className="basis-full text-xs text-rose-600">{translate(error)}</span>}
+        </span>
+      ) : (
+        <span className="font-medium">
+          <span>{props.value || "-"}</span>
+          <button
+            type="button"
+            className="ml-2 text-xs font-medium text-brand-700 hover:underline print:hidden"
+            onClick={() => {
+              setVal(props.value)
+              setError(null)
+              setEditing(true)
+            }}
+          >
+            {translate("edit")}
+          </button>
+        </span>
+      )}
+    </div>
+  )
+}
+
 const sectionCls = "mb-1 text-xs font-semibold uppercase tracking-wider text-zinc-400"
 
 const STATUS_TONE: Record<string, string> = {
@@ -672,7 +757,13 @@ export default function RegistrationCard() {
           <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
             <section>
               <h2 className={sectionCls}>{t("Guest")}</h2>
-              <Row label={t("Name")} value={d.guest.full_name} />
+              <EditableGuestName
+                reservation={r.name}
+                value={d.guest.full_name}
+                onSaved={(full_name) =>
+                  setD((prev) => (prev ? { ...prev, guest: { ...prev.guest, full_name } } : prev))
+                }
+              />
               <Row label={t("Phone")} value={d.guest.phone} />
               <Row label={t("Email")} value={d.guest.email} />
               {d.guest.guest_id ? (

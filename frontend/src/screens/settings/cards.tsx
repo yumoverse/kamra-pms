@@ -1475,7 +1475,9 @@ export function CheckInStepsCard({ property }: { property: string }) {
       const doc = await call<{ name: string; steps: SopStepRow[] }>("kamra.sop.get_sop_template", {
         name: row.name,
       })
-      const sorted = [...doc.steps].sort((a, b) => a.sequence - b.sequence)
+      const sorted = [...doc.steps]
+        .filter((s) => s.step_key !== "room_charges" && s.step_key !== "registration_card")
+        .sort((a, b) => a.sequence - b.sequence)
       setName(doc.name)
       setSteps(sorted)
       setSaved(sorted)

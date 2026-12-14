@@ -34,6 +34,22 @@ class QuickFixesTestCase(AuditTestCase):
 		self.rt = make_room_type(PROP_A, "STD", base_price=1000)
 		self.room = make_room(PROP_A, self.rt, "101")
 
+	def test_extra_room_and_towel_post_with_their_codes(self):
+		res = make_reservation(PROP_A, self.rt, TODAY, d(2), status="Checked In",
+		                       room=self.room)
+		api.post_stay_charge(res.name, "Towel", "Pool towel", 50)
+		api.post_stay_charge(res.name, "Extra Room", "Second room", 1000)
+		rows = {
+			r.charge_type: r.transaction_code
+			for r in frappe.get_all(
+				"Folio Charge",
+				filters={"parent": guest_folio(res.name),
+				         "charge_type": ("in", ("Towel", "Extra Room"))},
+				fields=["charge_type", "transaction_code"],
+			)
+		}
+		self.assertEqual(rows, {"Towel": "3400", "Extra Room": "1020"})
+
 	def test_taxi_is_a_charge_with_its_own_code(self):
 		res = make_reservation(PROP_A, self.rt, TODAY, d(2), status="Checked In",
 		                       room=self.room)

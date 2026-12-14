@@ -81,6 +81,7 @@ export interface StaffRow {
   user: string
   full_name: string
   email: string
+  username?: string
   enabled: number | boolean
   roles: string[]
   /** null = every property */
@@ -96,6 +97,7 @@ export interface StaffRow {
 
 export interface StaffInput {
   email: string
+  username: string
   full_name: string
   job_title: string
   roles: string[]
@@ -113,6 +115,7 @@ export const saveStaff = (s: StaffInput) =>
   call("kamra.staff.save_staff", {
     property: getCurrentProperty(),
     email: s.email,
+    username: s.username,
     full_name: s.full_name,
     job_title: s.job_title,
     roles: s.roles,

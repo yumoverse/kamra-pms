@@ -35,6 +35,9 @@ class Folio(Document):
 		sequence never loses a bill) and sets this flag for its own save."""
 		if getattr(frappe.flags, "kamra_invoice_cancel", False):
 			return
+		# Deleting a stay removes its lines from any other bill they sit on.
+		if getattr(frappe.flags, "kamra_purge_stay", False):
+			return
 		if self.is_new():
 			return
 		old = self.get_doc_before_save()

@@ -29,6 +29,7 @@ CHARGE_GROUPS = {
 	"Rate Adjustment": "Room",
 	"Food & Beverage": "Restaurant",
 	"Minibar": "Restaurant",
+	"Towel": "Extras",
 	"Laundry": "Laundry",
 	"Spa": "Spa",
 	"Discount": "Discounts",
@@ -115,12 +116,16 @@ CHECKOUT_DEFAULT_STEPS = [
 # is soft: the desk is nudged to finish it, can skip with "backfill later",
 # and check_in still goes through. Only assign_room hard-blocks check_in
 # (no room, no stay). The property changes which are soft-required in
-# Settings > Front desk > Check-in steps. The registration card's default
-# follows the country pack (soft-required in India).
+# Settings > Front desk > Check-in steps. The registration card and the
+# allow/block room-charge question are not check-in steps: the card can
+# still be printed from the stay, and every folio can take extras.
 CHECKIN_STEP_KEYS = (
 	"guest_ids", "billing_check", "assign_room", "security_deposit",
-	"registration_card", "keys", "stay_info", "guest_requests", "room_charges",
+	"keys", "stay_info", "guest_requests",
 )
+# Still recognised on a template saved before they were retired, then
+# dropped from the desk flow.
+CHECKIN_RETIRED_STEPS = ("registration_card", "room_charges")
 CHECKIN_ALWAYS_REQUIRED = ("assign_room",)
 # Optional niceties: hidden from the main stepper so check-in stays short;
 # still available from the confirm screen / reservation after check-in.
@@ -164,15 +169,6 @@ CHECKIN_DEFAULT_STEPS = [
 		"sequence": 40,
 	},
 	{
-		"step_key": "registration_card",
-		"step_type": "action",
-		"title": "Registration card",
-		"instruction": "Show or print the registration card and have the guest sign it.",
-		"prompt_to_guest": "Please check your details and sign here.",
-		"is_blocking": 0,
-		"sequence": 50,
-	},
-	{
 		"step_key": "keys",
 		"step_type": "action",
 		"title": "Keys",
@@ -199,31 +195,12 @@ CHECKIN_DEFAULT_STEPS = [
 		"is_blocking": 0,
 		"sequence": 80,
 	},
-	{
-		"step_key": "room_charges",
-		"step_type": "confirm",
-		"title": "Charges to the room",
-		"instruction": "Decide if the guest can charge the restaurant, laundry and minibar to the room.",
-		"prompt_to_guest": "",
-		"is_blocking": 1,
-		"sequence": 90,
-	},
 ]
 
 
 def checkin_default_steps(property: str | None = None) -> list[dict]:
-	"""The default check-in steps for a property: the registration card is
-	required where the country pack says registration law expects one."""
-	from kamra.localization import pack_for, registration_card_required
-	try:
-		grc = registration_card_required(pack_for(property))
-	except Exception:
-		grc = False
-	return [
-		{**s, "is_blocking": 1 if grc else 0} if s["step_key"] == "registration_card"
-		else dict(s)
-		for s in CHECKIN_DEFAULT_STEPS
-	]
+	"""The default check-in steps for a property."""
+	return [dict(s) for s in CHECKIN_DEFAULT_STEPS]
 
 
 CANCEL_DEFAULT_STEPS = [
@@ -669,11 +646,10 @@ def evaluate_checkin_step(step: dict, context: dict) -> dict:
 			tip = _("Deposit is taken or waived.")
 
 	elif key == "registration_card":
-		grc = context.get("grc") or {}
-		if grc.get("signed"):
-			tip = _("The card is signed.")
-		else:
-			tip = _("Show the card to the guest and have them sign it.")
+		# Retired from check-in. The card can still be printed from the stay.
+		relevant = False
+		facts = True
+		tip = _("The registration card is not part of check-in.")
 
 	elif key == "keys":
 		keys = context.get("keys") or {}
@@ -689,11 +665,11 @@ def evaluate_checkin_step(step: dict, context: dict) -> dict:
 			tip = _("Booking notes: {0}").format(requests)
 
 	elif key == "room_charges":
-		rc = context.get("room_charges") or {}
-		if rc.get("recommend_block"):
-			tip = _("OTA prepaid stay with nothing held for extras. Blocking charges to the room is safer.")
-		else:
-			tip = _("Charges to the room are allowed unless you block them.")
+		# Retired from the desk flow: every folio can take extras. A property
+		# SOP that still lists the step is skipped, never asked.
+		relevant = False
+		facts = True
+		tip = _("Charges to the room are allowed.")
 
 	if not relevant:
 		state = "done"

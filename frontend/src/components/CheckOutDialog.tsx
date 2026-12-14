@@ -670,7 +670,7 @@ export default function CheckOutDialog(props: {
 
   async function finishCheckout() {
     if (tillBlocksInvoice) {
-      setError(t("Open your till above to issue the invoice."))
+      setError(t("Open the till above to issue the invoice."))
       flow.goTo("invoice")
       return
     }
@@ -704,7 +704,7 @@ export default function CheckOutDialog(props: {
     continueDisabled = !settleDone
     if (!settleDone) continueLabel = t("Settle to continue")
     if (!settleDone && ctx && !ctx.till.open)
-      disabledReason = t("Open your till above, then collect or refund.")
+      disabledReason = t("Open the till above, then collect or refund.")
   }
   if (current === "confirm") {
     continueLabel = busy ? t("Checking out…") : t("Check out")
@@ -721,7 +721,7 @@ export default function CheckOutDialog(props: {
     continueDisabled = !checkedOut || tillBlocksInvoice
     onContinue = () => void finishCheckout()
     if (tillBlocksInvoice)
-      disabledReason = t("Open your till above to issue the invoice.")
+      disabledReason = t("Open the till above to issue the invoice.")
   }
 
   const footer = (
@@ -855,7 +855,7 @@ export default function CheckOutDialog(props: {
                 || Math.abs(ctx.bill_split.at_checkout - ctx.bill_split.on_folio_now) > EPS) && (
                 <Section title={t("Why this total")} tone="warn">
                   <p className="mb-2 text-sm text-zinc-700">
-                    {t("Folio View shows what is posted today. Check-out uses the full stay once remaining nights are posted.")}
+                    {t("Check-out uses the folio. A night already slept that is missing from the bill is added. Tonight and later nights are not.")}
                   </p>
                   <dl className="space-y-1.5 text-sm">
                     <div className="flex justify-between gap-3">
@@ -999,7 +999,7 @@ export default function CheckOutDialog(props: {
                   </ul>
                   {!ctx.till.open && ctx.pending_bills.some((b) => b.pay_modes.length > 0) && (
                     <p className="mt-2 text-xs text-zinc-500">
-                      {t("Settling a bill separately takes money: open your till on the Payment step first.")}
+                      {t("Settling a bill separately takes money: open the till on the Payment step first.")}
                     </p>
                   )}
                 </Section>
@@ -1114,7 +1114,7 @@ export default function CheckOutDialog(props: {
                   </Button>
                   {!earlyProblems.length && (
                     <p className="text-xs text-zinc-500">
-                      {t("Or skip: every booked night stays on the bill.")}
+                      {t("Or skip: the bill stays as it is on the folio. Nights not yet on it are not added.")}
                     </p>
                   )}
                 </div>

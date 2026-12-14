@@ -15,8 +15,8 @@ hotel in India. Yours come from your country pack: see
 
 ## Before you start
 
-1. **Open your till.** Payments, refunds and invoices are refused until
-   you have an open cashier session: see [Open and close your till](#open-and-close-your-till).
+1. **Open the till once for the day.** Payments, refunds and invoices are refused until
+   the till is open: see [Open and close the till](#open-and-close-the-till).
 2. **Decide on a cashier PIN.** **Settings → Finance → Cashier controls →
    Require cashier PIN on money actions**. When it's on, each person sets a
    PIN the first time they take money, and money actions ask for it again
@@ -554,17 +554,17 @@ amount and the reason. Kamra numbers the credit note against the original
 invoice. On a company stay that has already moved to the city ledger, the
 credit reduces the company's balance.
 
-## Open and close your till
+## Open and close the till
 
-Each cashier has one till session per business date.
+The till opens once each business day. Every user posts to that same drawer, so the morning float and the cash taken or paid out during the day stay when the person at the desk changes. When the day closes, Kamra renews the till: the expected cash becomes the next opening float.
 
-1. Open **Finance → My Till**.
-2. Enter the **Opening float** (the cash in the drawer) and press
-   **Open session**.
+1. Open **Finance → Till**.
+2. If the till is not open yet, enter the **Opening float** (the cash in the drawer) and press
+   **Open session**. If it is already open, you are on that till — do not enter a new float.
 
 ![The Open till card on My Till with the opening float and the Open session button](/img/billing/open-till.png)
 
-While the session is open, **My Till** shows the float, cash, card and
+While the till is open, **Till** shows the float, cash, card and
 other takings, paid-outs, drops, petty cash and the **Expected cash** in
 the drawer, with the session's recent transactions below.
 
@@ -577,8 +577,8 @@ the drawer, with the session's recent transactions below.
 ## Count the drawer and close the till
 
 1. In **Close till**, type the cash you counted. Kamra shows the
-   **Variance** against the expected cash as you type.
-2. Press **Close session**.
+   **Variance** against the expected cash as you type. Handing over to the next user does not close the till.
+2. Press **Close session** only when the cash is leaving the drawer. Otherwise leave it open; the day close carries the expected cash forward.
 
 Finance and the night auditor can also close someone else's till, in the
 open tills check of [Night Audit](/night-audit). **Finance →
@@ -771,7 +771,7 @@ serial. Finance and Hotel Admin users see it.
 
 | Setting | Where | Default | What it does |
 | --- | --- | --- | --- |
-| Take money through cashier tills | Settings → Finance → Cashier controls | On | Staff open their till (with an opening float) before taking or giving back money, and close it with a cash count. The check-in, walk-in and check-out sheets offer **Open my till** in place. Off, for a small place with no cash drawer: payments and refunds are recorded without a till; paid-outs, drops, petty cash and exchange still need one. |
+| Take money through cashier tills | Settings → Finance → Cashier controls | On | The till opens once each business day. Every user posts to that drawer, and when the day closes the expected cash becomes the next opening float. The check-in, walk-in and check-out sheets offer **Open the till** when none is open yet. Off, for a small place with no cash drawer: payments and refunds are recorded without a till; paid-outs, drops, petty cash and exchange still need one. |
 | When a stay's rate changes after nights are charged | Settings → Stay policies → Rate changes in house | Keep charged nights | Keep: charged nights keep their rate. Credit the difference: a lower rate is credited per charged night. Correct back-dated rates: Finance or a Hotel Admin can [correct charged nights](#correct-charged-nights). |
 | Require cashier PIN on money actions | Settings → Finance → Cashier controls | Off | Payments, invoices, allowances, voids, refunds and till actions ask for the cashier's PIN. AI agents are exempt; their actions are logged instead. |
 | Lock a PIN after | Settings → Finance → Cashier controls | 5 wrong tries | Locks the PIN after this many wrong entries. |
@@ -803,8 +803,8 @@ serial. Finance and Hotel Admin users see it.
 
 ## Troubleshooting
 
-**"NO_OPEN_SESSION: open your till under Finance → Cashier first."** Open
-your till on **Finance → My Till**, then try again.
+**"NO_OPEN_SESSION: open the till under Finance → Cashier first."** Open
+the till on **Finance → Till** if it is not already open, then try again.
 
 **"Cannot close the folio: … is still owed."** Collect the balance, or
 move the company's share to its folio so it goes to the city ledger at

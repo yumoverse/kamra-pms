@@ -25,6 +25,7 @@ CHARGE_TYPE_TO_CODE = {
 	"Meal Plan": ("1100", "Meal Plan", "F&B", "Meal Plan"),
 	"Food & Beverage": ("2000", "Food & Beverage", "F&B", "Food & Beverage"),
 	"Minibar": ("2100", "Minibar", "F&B", "Minibar"),
+	"Towel": ("3400", "Towel", "Other", "Towel"),
 	"Laundry": ("3000", "Laundry", "Other", "Laundry"),
 	"Spa": ("3100", "Spa", "Other", "Spa"),
 	"Taxi": ("3200", "Taxi", "Other", "Taxi"),
@@ -60,9 +61,27 @@ PAYMENT_CODES = {
 }
 
 
+def _legacy_charge_type_options() -> set[str] | None:
+	"""Select values the live Transaction Code accepts. None when the
+	field cannot be read, so seeding still tries every code."""
+	try:
+		field = frappe.get_meta("Transaction Code").get_field("charge_type")
+	except Exception:
+		return None
+	if not field or not field.options:
+		return None
+	return {opt.strip() for opt in field.options.split("\n") if opt.strip()}
+
+
 def ensure_default_transaction_codes(property: str | None = None) -> None:
+	# A charge type the DocType does not list yet (Extra Room before the
+	# option is migrated) must not abort the rest: posting Towel calls this
+	# for every missing code, and one rejected insert rolls the charge back.
+	allowed = _legacy_charge_type_options()
 	for charge_type, (code, desc, group, _) in CHARGE_TYPE_TO_CODE.items():
 		if frappe.db.exists("Transaction Code", code):
+			continue
+		if allowed is not None and charge_type not in allowed:
 			continue
 		frappe.get_doc({
 			"doctype": "Transaction Code",
@@ -482,9 +501,18 @@ def folio_reconciliation(property: str, limit: int = 20) -> dict:
 			GROUP BY folio
 		) e ON e.folio = f.name
 		LEFT JOIN (
-			SELECT parent AS folio, COALESCE(SUM(amount), 0) AS deposit_held
+			SELECT parent AS folio,
+			       COALESCE(SUM(
+			           CASE
+			               WHEN payment_kind = 'Security Deposit' AND amount > 0
+			                   THEN amount
+			               WHEN payment_kind = 'Refund'
+			                    AND reference LIKE 'Security deposit refund%'
+			                   THEN amount
+			               ELSE 0
+			           END
+			       ), 0) AS deposit_held
 			FROM `tabFolio Payment`
-			WHERE payment_kind = 'Security Deposit' AND amount > 0
 			GROUP BY parent
 		) sd ON sd.folio = f.name
 		WHERE f.property = %(p)s

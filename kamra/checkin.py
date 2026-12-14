@@ -34,7 +34,10 @@ DESK = ("Front Desk", "Night Auditor", "Kamra Agent")
 # confirmations only a person at the desk can give
 STAFF = ("Front Desk", "Night Auditor")
 
-PAYERS = ("OTA prepaid", "OTA, guest pays here", "Guest", "Company", "Group")
+PAYERS = (
+	"OTA prepaid", "OTA, guest pays here", "Guest is paid here",
+	"Guest", "Company", "Group",
+)
 
 # quick requests at check-in -> a service ticket each (subject, category, priority)
 # (label, team, priority, the charge type a price is billed as - None when
@@ -61,7 +64,8 @@ def checkin_steps(property: str) -> list[dict]:
 	"""The property's check-in steps in order: its SOP template, with any
 	built-in step it lacks added back at its default (a template saved
 	before a step existed keeps working) and the room always required."""
-	from kamra.sop import CHECKIN_ALWAYS_REQUIRED, checkin_default_steps
+	from kamra.sop import (
+		CHECKIN_ALWAYS_REQUIRED, CHECKIN_RETIRED_STEPS, checkin_default_steps)
 	# read-only: a property with no saved template uses the defaults (the
 	# settings page saves one); never seed it from here, so two desks
 	# opening check-ins at once don't race to insert the same template
@@ -81,6 +85,10 @@ def checkin_steps(property: str) -> list[dict]:
 	out = []
 	for s in steps:
 		s = dict(s)
+		# Room-charge allow/block and the registration card are not asked.
+		# Every folio takes extras. The card can still be printed from the stay.
+		if s.get("step_key") in CHECKIN_RETIRED_STEPS:
+			continue
 		if s.get("step_key") in CHECKIN_ALWAYS_REQUIRED:
 			s["is_blocking"] = 1
 		out.append(s)
@@ -199,30 +207,42 @@ def _billing(res) -> dict:
 			"Folio", {"group_booking": res.group_booking, "folio_type": "Group"},
 			"name")
 	is_ota = res.source == "OTA" or bool(res.get("ota_ref"))
+	total = flt(res.amount_after_tax)
+	paid = flt(res.advance_paid)
+	guest_settled = total > 0.009 and paid + 0.009 >= total
 	if master:
 		payer = "Group"
 	elif res.get("company"):
 		payer = "Company"
 	elif is_ota:
-		payer = "OTA, guest pays here" if res.get("is_pay_at_hotel") else "OTA prepaid"
+		# "paid here" means the room is already on the folio. "pays here"
+		# means the guest still owes the hotel.
+		if res.get("is_pay_at_hotel") and guest_settled:
+			payer = "Guest is paid here"
+		elif res.get("is_pay_at_hotel"):
+			payer = "OTA, guest pays here"
+		else:
+			payer = "OTA prepaid"
 	else:
-		payer = "Guest"
-	total = flt(res.amount_after_tax)
-	paid = flt(res.advance_paid)
+		payer = "Guest is paid here" if guest_settled else "Guest"
 	folio = frappe.db.get_value(
 		"Folio", {"reservation": res.name, "folio_type": "Guest"},
 		["name", "balance"], as_dict=True)
-	if folio:
+	room_left = max(0.0, round(total - paid, 2))
+	if payer == "Guest is paid here":
+		balance = room_left
+	elif folio:
 		balance = flt(folio.balance)
 	elif payer == "OTA prepaid":
 		balance = 0.0
 	else:
-		balance = max(0.0, round(total - paid, 2))
+		balance = room_left
 	labels = {
 		"OTA prepaid": _("{0} has collected the room. Extras are paid by the guest.").format(
 			res.get("channel") or _("The OTA")),
 		"OTA, guest pays here": _("{0} booking. The guest pays the hotel.").format(
 			res.get("channel") or _("OTA")),
+		"Guest is paid here": _("The guest has paid the hotel. The payment is on the folio."),
 		"Guest": _("The guest pays."),
 		"Company": _("{0} pays as agreed; the rest is paid by the guest.").format(
 			company_name or _("The company")),
@@ -618,10 +638,12 @@ def save_guest_details(reservation: str, phone: str | None = None,
                        gender: str | None = None,
                        id_expiry_date: str | None = None,
                        address_line: str | None = None,
-                       city: str | None = None):
-	"""Correct the primary guest's contact and ID details at the desk, or
-	keep what an ID scan read. Only what is passed changes; an ID type must
-	be one the country recognises."""
+                       city: str | None = None,
+                       full_name: str | None = None):
+	"""Correct the primary guest's name, contact and ID details at the desk,
+	or keep what an ID scan read. Only what is passed changes; an ID type
+	must be one the country recognises. The name is the one entered at
+	booking (kamra.api.apply_guest_name)."""
 	res = _res(reservation)
 	_open(res)
 	if not res.guest:
@@ -660,20 +682,74 @@ def save_guest_details(reservation: str, phone: str | None = None,
 	current = frappe.db.get_value("Guest", res.guest, list(changes), as_dict=True) \
 		if changes else {}
 	changes = {k: v for k, v in changes.items() if (current or {}).get(k) != v}
-	if changes:
+	renamed = False
+	if full_name is not None:
+		from kamra.api import apply_guest_name
+		renamed = bool(apply_guest_name(res.guest, full_name)["changed"])
+	if changes or renamed:
 		# field names only: the activity log never holds the ID number itself
-		changed = ", ".join(sorted(changes))
-		frappe.db.set_value("Guest", res.guest, changes)
+		changed = ", ".join(sorted(changes) + (["full_name"] if renamed else []))
+		if changes:
+			frappe.db.set_value("Guest", res.guest, changes)
 		from kamra.savings import log_action
 		log_action("guest_details", "Reservation", res.name, res.property,
 		           rationale=f"Desk updated {changed}")
 	return checkin_flow(reservation)
 
 
+def _ota_booking(res) -> bool:
+	return res.source == "OTA" or bool(res.get("ota_ref"))
+
+
+def _post_guest_paid_here(res, mode: str | None,
+                          card_network: str | None = None,
+                          card_last4: str | None = None) -> None:
+	"""The guest settled the room at the desk. Post what is still unpaid
+	onto the guest folio as an advance, so the stay shows the payment
+	before the nights are billed. A second confirm of the same balance
+	does not post again."""
+	# one payment at a time: the second confirm sees the first one's
+	# advance_paid and finds nothing left to post
+	frappe.db.get_value("Reservation", res.name, "name", for_update=True)
+	res.reload()
+	due = round(flt(res.amount_after_tax) - flt(res.advance_paid), 2)
+	if due <= 0.009:
+		return
+	mode = (mode or "").strip()
+	if not mode:
+		frappe.throw(_("Pick how the guest paid."))
+	from kamra.authz import require_cashier_pin
+	from kamra.cashier import require_open_session
+	require_cashier_pin(res.property)
+	require_open_session(res.property)
+	from kamra.api import add_folio_payment
+	from kamra.folio import open_folio
+	folio = open_folio(res)
+	# the amount is part of the key: a retry of this balance replays,
+	# a later top-up (the rate changed) posts the new remainder
+	key = f"checkin-guest-paid:{res.name}:{int(round(due * 100))}"
+	add_folio_payment(
+		folio, mode, due, reference=f"check-in:{res.name}", kind="Advance",
+		idempotency_key=key, card_network=card_network, card_last4=card_last4)
+	# due was read before this post. A replay (the folio already has the
+	# row, advance_paid does not) still needs the booking caught up.
+	# A repeat after both succeeded reloads due as 0 and never gets here.
+	frappe.db.set_value("Reservation", res.name, "advance_paid",
+	                    flt(res.advance_paid) + due, update_modified=False)
+	res.advance_paid = flt(res.advance_paid) + due
+
+
 @frappe.whitelist(methods=["POST"])
 @require_perm("Reservation", "guided_check_in")
-def confirm_billing(reservation: str, payer: str, note: str | None = None):
-	"""The desk confirms who pays (OTA, guest, company, group)."""
+def confirm_billing(reservation: str, payer: str, note: str | None = None,
+                    mode: str | None = None,
+                    card_network: str | None = None,
+                    card_last4: str | None = None):
+	"""The desk confirms who pays (OTA, guest, company, group).
+
+	`Guest is paid here` means the guest already settled the room at the
+	hotel, on an OTA booking or a manual one. The unpaid room amount is
+	posted to the guest folio."""
 	res = _res(reservation)
 	_open(res)
 	if payer not in PAYERS:
@@ -682,6 +758,14 @@ def confirm_billing(reservation: str, payer: str, note: str | None = None):
 		frappe.throw(_("This booking has no company. Add the company to the booking first."))
 	if payer == "Group" and not res.get("group_booking"):
 		frappe.throw(_("This booking is not part of a group."))
+	if _ota_booking(res) and payer in (
+			"OTA prepaid", "OTA, guest pays here", "Guest is paid here"):
+		frappe.db.set_value(
+			"Reservation", res.name, "is_pay_at_hotel",
+			0 if payer == "OTA prepaid" else 1, update_modified=False)
+		res.is_pay_at_hotel = 0 if payer == "OTA prepaid" else 1
+	if payer == "Guest is paid here":
+		_post_guest_paid_here(res, mode, card_network, card_last4)
 	record_step(res, "billing_check", "done", note=note, payer=payer)
 	return checkin_flow(reservation)
 
@@ -847,18 +931,17 @@ def log_checkin_requests(reservation: str, requests=None, note: str | None = Non
 @frappe.whitelist(methods=["POST"])
 @require_perm("Reservation", "set_room_charges")
 def set_room_charges(reservation: str, allowed: int = 1, reason: str | None = None):
-	"""May the guest charge outlets, laundry and minibar to the room? POS,
-	laundry and minibar postings check this flag. Changeable later in the
-	stay by the desk or finance (logged)."""
+	"""Every folio can take outlet, laundry and minibar extras. The check-in
+	no longer asks, and a request to block is ignored (logged as allowed)."""
 	res = _res(reservation)
 	if res.status not in ("Confirmed", "Checked In"):
 		frappe.throw(_("Only a confirmed or in-house stay can change this."))
-	allowed = 1 if cint(allowed) else 0
+	allowed = 1
 	frappe.db.set_value("Reservation", res.name, "room_charges_allowed", allowed,
 	                    update_modified=False)
 	res.room_charges_allowed = allowed
 	record_step(res, "room_charges", "done",
-	            note=(_("Room charges allowed") if allowed else _("Room charges blocked"))
+	            note=_("Room charges allowed")
 	            + (f": {reason.strip()}" if (reason or "").strip() else ""),
 	            allowed=allowed)
 	return checkin_flow(reservation)

@@ -194,8 +194,10 @@ def check_open_tills(property: str, bd: str) -> dict:
 	} for r in rows]
 	return _check(
 		"open_tills", "Open cashier tills", _severity(property, "open_tills"),
-		items, "Close each till under Finance → Cashier: count the cash and "
-		       "record the variance.", "/cashier/sessions")
+		items, "The till is shared for the day. When this date closes it opens "
+		       "again for the next date: expected cash if it was still open, or "
+		       "the counted cash if you counted and closed it.",
+		"/cashier/sessions")
 
 
 def check_open_pos_bills(property: str, bd: str) -> dict:

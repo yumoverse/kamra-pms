@@ -170,8 +170,8 @@ def print_bill(order: str, terminal: str | None = None) -> dict:
 		frappe.throw(_("That terminal is not at this property."))
 	if not terminal:
 		# the till this person is working: the one serving the bill's outlet
-		from kamra.cashier import _open_session_names, _pick_session
-		sess = _pick_session(_open_session_names(doc.property, frappe.session.user), doc.outlet)
+		from kamra.cashier import _property_open_sessions, _pick_session
+		sess = _pick_session(_property_open_sessions(doc.property), doc.outlet)
 		terminal = frappe.db.get_value("Cashier Session", sess, "cashier_terminal") if sess else None
 	printer = _bill_printer(doc.property, doc.outlet, terminal)
 	if not printer:

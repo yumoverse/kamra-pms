@@ -681,6 +681,8 @@ export const createBooking = (
     ota_ref?: string
     ota_total?: number
     ota_commission_pct?: number
+    /** Currency the channel keeps. Wins over ota_commission_pct. */
+    ota_commission_amount?: number
     marketing_consent?: number
     market_segment?: string
   },
@@ -1946,6 +1948,8 @@ export interface ReservationDetail {
     can_reinstate: boolean
     /** same-day check-in with nothing on the bill (api.reverse_check_in) */
     can_reverse_check_in?: boolean
+    /** Hotel Admin / System Manager: erase the stay and its bills */
+    can_delete?: boolean
   }
   /** Things the desk should see but which must never gate an arrival. Kept
    *  apart from `actions` on purpose: a missing ID is a warning, not a
@@ -1960,6 +1964,10 @@ export interface ReservationDetail {
 
 export const reservationDetail = (name: string) =>
   call<ReservationDetail>("kamra.api.reservation_detail", { reservation: name })
+
+/** Erase the stay and the charges, payments, folios and ledger entries posted on it. */
+export const deleteReservation = (reservation: string) =>
+  call<{ deleted: string }>("kamra.api.delete_reservation", { reservation })
 
 /** The ID scan as a data URL. Served through a role-gated endpoint rather than
  *  its /private/files/ URL: Frappe would authorise that via the Reservation's

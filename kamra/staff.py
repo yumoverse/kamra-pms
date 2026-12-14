@@ -121,7 +121,7 @@ def list_staff(property: str) -> list:
 	users = frappe.get_all(
 		"User",
 		filters={"name": ("in", list(by_user)), "user_type": "System User"},
-		fields=["name", "full_name", "email", "enabled", "last_login",
+		fields=["name", "full_name", "email", "username", "enabled", "last_login",
 		        "last_active", "user_image", "kamra_job_title"],
 		order_by="enabled desc, full_name asc")
 	perms: dict[str, list] = {}
@@ -141,6 +141,7 @@ def list_staff(property: str) -> list:
 		is_it_user = any(r in IT_ONLY for r in roles)
 		out.append({
 			"user": u.name, "full_name": u.full_name or "", "email": u.email or u.name,
+			"username": u.username or "",
 			"job_title": u.kamra_job_title or "",
 			"enabled": u.enabled, "roles": roles, "properties": props,
 			"last_login": str(u.last_login) if u.last_login else None,
@@ -165,7 +166,7 @@ def _parse_list(val) -> list | None:
 @require_perm("Property", "configure")
 @rate_limit(limit=120, seconds=3600)
 def save_staff(property: str, email: str, full_name: str, roles, properties=None,
-               enabled=1, send_welcome=0, job_title=None) -> dict:
+               enabled=1, send_welcome=0, job_title=None, username=None) -> dict:
 	"""Add a person, or change an existing person's roles, property access,
 	job title and whether they can sign in. Your own record: name only."""
 	it = _caller_is_it()
@@ -228,6 +229,9 @@ def save_staff(property: str, email: str, full_name: str, roles, properties=None
 				and str(job_title).strip()[:140] != (user.kamra_job_title or ""):
 			frappe.throw(_("You can't change your own job title - ask another admin."),
 			             frappe.PermissionError)
+		if email == me.lower() and _username_changed(user, username):
+			frappe.throw(_("You can't change your own username - ask another admin."),
+			             frappe.PermissionError)
 	else:
 		held = []
 		user = frappe.get_doc({
@@ -259,6 +263,7 @@ def save_staff(property: str, email: str, full_name: str, roles, properties=None
 	user.enabled = 1 if on else 0
 	if job_title is not None:
 		user.kamra_job_title = str(job_title).strip()[:140]
+	_set_username(user, username)
 	keep = [r for r in user.roles if r.role not in kamra_roles]
 	user.set("roles", [])
 	for r in keep:
@@ -292,7 +297,31 @@ def save_staff(property: str, email: str, full_name: str, roles, properties=None
 	           property=property,
 	           rationale=f"{'Added' if not exists else 'Changed access for'} {full_name} <{email}>",
 	           before_snapshot=before if exists else None, after_snapshot=after)
-	return {"ok": True, "user": email, "created": not exists}
+	return {"ok": True, "user": email, "username": user.username or "", "created": not exists}
+
+
+def _clean_username(username) -> str:
+	"""Blank means leave the username alone (Frappe fills a new user's)."""
+	if username is None:
+		return ""
+	return str(username).strip().strip("@")
+
+
+def _username_changed(user, username) -> bool:
+	cleaned = _clean_username(username)
+	return bool(cleaned) and cleaned != (user.username or "")
+
+
+def _set_username(user, username):
+	cleaned = _clean_username(username)
+	if not cleaned:
+		return
+	if any(ch.isspace() for ch in cleaned) or len(cleaned) > 140:
+		frappe.throw(_("A username is one word, up to 140 characters."))
+	taken = frappe.db.get_value("User", {"username": cleaned}, "name")
+	if taken and taken != user.name:
+		frappe.throw(_("{0} is already used as a username.").format(cleaned))
+	user.username = cleaned
 
 
 @frappe.whitelist()

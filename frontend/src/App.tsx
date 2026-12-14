@@ -71,6 +71,9 @@ const ManagementBooks = lazy(() => import("./screens/ManagementBooks"))
 const VoidAllowanceReport = lazy(() => import("./screens/VoidAllowanceReport"))
 const AllowanceApprovals = lazy(() => import("./screens/AllowanceApprovals"))
 const TapeChart = lazy(() => import("./screens/TapeChart"))
+const BlockChart = lazy(() => import("./screens/BlockChart"))
+const Blokaj = lazy(() => import("./screens/Blokaj"))
+const BedBoard = lazy(() => import("./screens/BedBoard"))
 const Tickets = lazy(() => import("./screens/Tickets"))
 const Laundry = lazy(() => import("./screens/Laundry"))
 const Recreation = lazy(() => import("./screens/Recreation"))
@@ -217,7 +220,10 @@ export default function App() {
           <Route path="activity" element={<Activity />} />
           <Route path="assistant" element={<Agents />} />
           <Route path="calendar" element={<CalendarScreen />} />
+          <Route path="availability" element={<BedBoard />} />
           <Route path="tape" element={<TapeChart />} />
+          <Route path="block-chart" element={<BlockChart />} />
+          <Route path="blokaj" element={<Blokaj />} />
           <Route
             path="reservations"
             element={<ConfiguredScreen config="reservationsConfig" />}

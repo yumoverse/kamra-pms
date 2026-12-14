@@ -132,7 +132,10 @@ Your name, the time and the reason are saved on the audit, listed under
 the notes, printed in the pack and written to the Activity log. Warnings
 never block: look them over and close.
 
-A cashier can also close their own till on **Finance → My Till**: see
+The till is shared for the day. When the date closes it opens again for
+the next date. If it was still open, expected cash becomes the next
+opening float. If you counted and closed it first, the counted cash is
+the next opening float. See
 [Billing](/billing#count-the-drawer-and-close-the-till).
 
 ## Close the day

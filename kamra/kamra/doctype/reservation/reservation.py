@@ -1105,6 +1105,11 @@ class Reservation(Document):
 			frappe.throw(_("Use Check out to check a guest out: it makes sure every "
 			               "bill is cleared first."), title=_("Check out"))
 
+	def on_trash(self):
+		"""The stay and the money posted on it leave together."""
+		from kamra.stay_delete import purge_stay
+		purge_stay(self)
+
 	def on_update(self):
 		lines = self.flags.pop("rate_change_lines", None)
 		if lines:
@@ -1188,10 +1193,10 @@ class Reservation(Document):
 		self.db_set({"actual_check_out": now_datetime(),
 		             "check_out_business_date": get_business_date(self.property)},
 		            update_modified=False)
-		from kamra.folio import post_remaining_nights
+		from kamra.folio import post_checkout_nights
 		from kamra.ledger import transfer_advances_to_guest
 
-		post_remaining_nights(self)
+		post_checkout_nights(self)
 		# a no-op unless an advance reached the stay some other way
 		transfer_advances_to_guest(self.name)
 		for room in self._occupied_rooms(checking_in=False):

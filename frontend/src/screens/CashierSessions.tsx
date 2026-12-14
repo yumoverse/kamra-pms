@@ -56,8 +56,8 @@ export default function CashierSessions() {
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">{translate("Cashier")}</p>
           <h1 className="text-2xl font-semibold">{translate("Sessions")}</h1>
-          <p className="mt-1 max-w-2xl text-sm text-zinc-500">{translate("Open and close tills on")}{" "}
-            <Link to="/cashier" className="font-medium text-brand-700 hover:underline">{translate("My Till")}</Link>{translate(". There is no separate “create till” form - opening a session starts the shift.")}</p>
+          <p className="mt-1 max-w-2xl text-sm text-zinc-500">{translate("Open and close the till on")}{" "}
+            <Link to="/cashier" className="font-medium text-brand-700 hover:underline">{translate("Till")}</Link>{translate(". It opens once each business day. The next user continues on the same drawer.")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link

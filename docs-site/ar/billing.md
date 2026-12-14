@@ -675,7 +675,7 @@ Adjustment** (تعديل السعر) بتاريخ اليوم، والليلة م
 
 ## حل المشكلات
 
-**"NO_OPEN_SESSION: open your till under Finance → Cashier first."** افتح
+**"NO_OPEN_SESSION: open the till under Finance → Cashier first."** افتح
 صندوقك من **المالية → صندوقي**، ثم حاول مرة أخرى.
 
 **"Cannot close the folio: … is still owed."** حصّل الرصيد، أو انقل حصة

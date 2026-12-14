@@ -12,6 +12,7 @@ import { maxPriceDigits, parsePrice } from "../lib/nightPrices"
 import { serverError } from "../lib/resource"
 import { useCashierAuth } from "../lib/cashierAuth"
 import { useAuth } from "../lib/auth"
+import { STAY_EDIT_ROLES } from "../lib/can"
 import { Badge } from "../components/ui/badge"
 import { Button } from "../components/ui/button"
 import { cur, locale, taxLabel, useLocale } from "../lib/money"
@@ -183,7 +184,7 @@ interface InvoiceData {
 
 const CHARGE_TYPES = [
   "Extra Room",
-  "Food & Beverage", "Minibar", "Laundry", "Spa", "Taxi",
+  "Food & Beverage", "Towel", "Laundry", "Spa", "Taxi",
   "Early Check-in", "Late Checkout", "Tours", "Discount", "Misc",
 ]
 
@@ -283,9 +284,7 @@ function VerifyTaxId({ taxId, name }: { taxId: string; name: string }) {
 function FolioRoomPrices({ reservation, onSaved }: { reservation: string; onSaved: () => void }) {
   const { t } = useT()
   const { allowed } = useAuth()
-  const can = allowed("Rate Plan", "set_rates", [
-    "Revenue Manager", "Hotel Admin", "System Manager", "Administrator",
-  ])
+  const can = allowed("Reservation", "edit_stay_price", STAY_EDIT_ROLES)
   const [stay, setStay] = useState<ReservationDetail | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [dirty, setDirty] = useState(false)
@@ -408,7 +407,7 @@ export default function FolioView() {
   const [busy, setBusy] = useState(false)
 
   const [charge, setCharge] = useState({
-    charge_type: "Food & Beverage", description: "", amount: "", gst_rate: "5",
+    charge_type: "Food & Beverage", description: "", amount: "", gst_rate: "0",
     is_alcohol: false,
   })
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -513,15 +512,6 @@ export default function FolioView() {
   }, [])
   // a hotel that charges no tax (its only rate is 0%) gets no tax pickers
   const noTax = rates.length === 1 && Number(rates[0]) === 0
-  // the rate the server will put on this charge when it is food & beverage
-  // (same words and rate as kamra.api._resolve_charge_gst); null = the
-  // picked rate applies
-  const fnbWords = loc.fnb_charge_words ?? []
-  const chargeText = `${charge.charge_type} ${charge.description}`.toLowerCase()
-  const fixedRate: number | null =
-    !charge.is_alcohol && loc.fnb_tax_rate != null && fnbWords.some((w) => chargeText.includes(w))
-      ? Number(loc.fnb_tax_rate)
-      : null
 
   /** Params helper kept for call sites; unlock happens in act(). */
   const withPin = (params: Record<string, unknown>) => params
@@ -1620,7 +1610,12 @@ export default function FolioView() {
                 className={inputCls}
                 value={charge.charge_type}
                 onChange={(e) =>
-                  setCharge({ ...charge, charge_type: e.target.value })
+                  setCharge({
+                    ...charge,
+                    charge_type: e.target.value,
+                    // every extra starts at 0%; an extra room uses the room tax
+                    gst_rate: e.target.value === "Extra Room" ? charge.gst_rate : "0",
+                  })
                 }
               >
                 {CHARGE_TYPES.map((ct) => (
@@ -1654,18 +1649,7 @@ export default function FolioView() {
                 <span className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm text-zinc-600">
                   {t("Room type tax")}
                 </span>
-              ) : noTax ? null : fixedRate !== null ? (
-                /* the server taxes food & beverage at the pack's F&B rate
-                   whatever is picked (_resolve_charge_gst) - show that rate
-                   rather than offer a choice that would be ignored */
-                <span
-                  className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm text-zinc-600"
-                  title={t("Food & beverage is taxed at the property's F&B rate.")}
-                >
-                  {t("{tax} {rate}%", { tax: taxLabel(), rate: fixedRate })}
-                  <span className="ml-1 text-xs text-zinc-400">{t("(F&B rate)")}</span>
-                </span>
-              ) : (
+              ) : noTax ? null : (
                 <select
                   className={inputCls}
                   aria-label={t("{tax} rate", { tax: taxLabel() })}
@@ -1701,9 +1685,10 @@ export default function FolioView() {
                       folio: folio.name,
                       ...charge,
                       amount: Number(charge.amount),
-                      gst_rate: fixedRate !== null && rates.includes(fixedRate)
-                        ? fixedRate
-                        : Number(charge.gst_rate),
+                      gst_rate: Number(charge.gst_rate),
+                      // the rate on this form is the rate on the bill, except
+                      // Extra Room, which the server prices at the room tax
+                      use_given_tax: 1,
                       is_alcohol: charge.is_alcohol ? 1 : 0,
                     }),
                   )

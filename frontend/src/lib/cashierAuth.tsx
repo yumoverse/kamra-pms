@@ -149,7 +149,7 @@ export function CashierAuthProvider({ children }: { children: ReactNode }) {
         subtitle={
           (padMode === "enroll"
             ? translate("4-8 digits. Required for money actions at this property.")
-            : translate("Unlocks your till for {v0} minutes.", { v0: String(status?.unlock_minutes ?? 15) }))
+            : translate("Unlocks the till for {v0} minutes.", { v0: String(status?.unlock_minutes ?? 15) }))
         }
         error={padError}
         busy={busy}

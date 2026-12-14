@@ -12,7 +12,9 @@ import {
 import { amendStayPreview, call, type RepricePreview } from "../lib/api"
 import { serverError } from "../lib/resource"
 import { toFullPath } from "../lib/routing"
-import { fmtMoney, sellsAlcohol } from "../lib/money"
+import { fmtMoney, sellsAlcohol, useLocale } from "../lib/money"
+import { useCashierAuth } from "../lib/cashierAuth"
+import { cardArgs, cardProblem } from "../lib/cardNetwork"
 import { useT, t as translateUI, useUILanguage } from "../lib/i18n"
 import { cn } from "../lib/utils"
 import { Button } from "./ui/button"
@@ -27,6 +29,7 @@ import DepositPanel, { type DepositState } from "./DepositPanel"
 import SecurityDepositPanel, { type SecurityDepositState } from "./SecurityDepositPanel"
 import RoomChangeDialog from "./RoomChangeDialog"
 import TillCard, { type TillState } from "./TillCard"
+import { CardNetworkPicker } from "./CardNetworkPicker"
 import {
   StepFlowFooter,
   StepFlowHeader,
@@ -221,13 +224,20 @@ const BUILT_IN: Record<string, { title: string; instruction: string }> = {
 const PAYER_LABEL: Record<string, string> = {
   "OTA prepaid": translate("OTA has paid the room"),
   "OTA, guest pays here": translate("OTA booking, guest pays here"),
+  "Guest is paid here": translate("Guest is paid here"),
   Guest: translate("Guest pays"),
   Company: translate("Company pays"),
   Group: translate("Group account pays"),
 }
 
-/** Kept off the main stepper so check-in stays short (confirm / detail later). */
-const EXPRESS_HIDE = new Set(["keys", "stay_info", "guest_requests"])
+/** Kept off the main stepper so check-in stays short (confirm / detail later).
+ *  room_charges and registration_card are retired: every folio can take
+ *  extras, and the card is printed from the stay, not asked at check-in.
+ *  security_deposit is taken on Who pays, not as its own step. */
+const EXPRESS_HIDE = new Set([
+  "keys", "stay_info", "guest_requests", "room_charges", "registration_card",
+  "security_deposit",
+])
 const HARD_STEP = "assign_room"
 
 const REQUEST_LABEL: Record<string, string> = {
@@ -250,6 +260,59 @@ const inputCls =
 
 const who = (u?: string | null) => (u ?? "").split("@")[0]
 const when = (d?: string | null) => (d ? d.replace("T", " ").slice(0, 16) : "")
+
+function GuestPaidHere(props: {
+  roomLeft: number
+  modes: string[]
+  mode: string
+  onMode: (mode: string) => void
+  card: { network?: string; last4?: string }
+  onCard: (card: { network?: string; last4?: string }) => void
+  till: TillState
+  onTillOpened: () => void
+}) {
+  const { t } = useT()
+  return (
+    <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4">
+      {props.roomLeft > 0.009 ? (
+        <>
+          <p className="text-sm text-zinc-700">
+            {t("The guest has paid the hotel. Continuing posts {amt} to the guest folio.", {
+              amt: fmtMoney(props.roomLeft),
+            })}
+          </p>
+          <TillCard till={props.till} onOpened={props.onTillOpened} purpose={t("to take the payment")} />
+          <div role="radiogroup" aria-label={t("How the guest paid")} className="flex flex-wrap gap-2">
+            {props.modes.map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={props.mode === m}
+                onClick={() => props.onMode(m)}
+                className={cn(
+                  "rounded-lg border px-3 py-1.5 text-sm font-medium",
+                  props.mode === m
+                    ? "border-brand-600 bg-brand-50 text-brand-800"
+                    : "border-zinc-200 bg-white text-zinc-600",
+                )}
+              >
+                {t(m)}
+              </button>
+            ))}
+          </div>
+          {/^card$/i.test(props.mode.trim()) && (
+            <CardNetworkPicker network={props.card.network} last4={props.card.last4} onChange={(patch) => props.onCard({ ...props.card, ...patch })} />
+          )}
+        </>
+      ) : (
+        <p className="text-sm text-emerald-800">
+          {t("The stay is already paid on the guest folio.")}
+        </p>
+      )}
+    </div>
+  )
+}
 
 function Choice(props: {
   selected: boolean
@@ -308,6 +371,8 @@ export default function CheckInDialog(props: {
   onClose: () => void
 }) {
   const { t } = useT()
+  const loc = useLocale()
+  const { ensureUnlocked, status: pinStatus } = useCashierAuth()
   const [flow, setFlow] = useState<Flow | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -317,11 +382,13 @@ export default function CheckInDialog(props: {
   } | null>(null)
 
   // per-step drafts
-  const [details, setDetails] = useState({ phone: "", email: "", nationality: "", id_type: "", id_number: "" })
+  const [details, setDetails] = useState({ full_name: "", phone: "", email: "", nationality: "", id_type: "", id_number: "" })
   const [detailsDirty, setDetailsDirty] = useState(false)
   // what an ID scan read beyond the form's fields; saved with the details
   const [scanned, setScanned] = useState<IdRead | null>(null)
   const [payer, setPayer] = useState("")
+  const [payMode, setPayMode] = useState("")
+  const [card, setCard] = useState<{ network?: string; last4?: string }>({})
   const [room, setRoom] = useState("")
   const [changeRoom, setChangeRoom] = useState(false)
   const [upgrade, setUpgrade] = useState(false)
@@ -350,6 +417,7 @@ export default function CheckInDialog(props: {
       const f = await call<Flow>("kamra.checkin.checkin_flow", { reservation: props.reservation })
       adopt(f)
       setDetails({
+        full_name: f.guest.full_name ?? "",
         phone: f.guest.phone ?? "",
         email: f.guest.email ?? "",
         nationality: f.guest.nationality ?? "",
@@ -447,6 +515,7 @@ export default function CheckInDialog(props: {
   async function saveDetails() {
     if (!detailsDirty) return true
     const f = await run<Flow>("kamra.checkin.save_guest_details", {
+      full_name: details.full_name,
       phone: details.phone,
       email: details.email,
       nationality: details.nationality,
@@ -471,7 +540,9 @@ export default function CheckInDialog(props: {
     const key = nav.current
     if (key === "confirm") return confirm()
     const s = flow.steps.find((x) => x.step_key === key)
-    if (s?.state === "done" && !(key === "guest_ids" && detailsDirty)) {
+    const recordedPayer = (flow.records.billing_check as { payer?: string } | undefined)?.payer
+    if (s?.state === "done" && !(key === "guest_ids" && detailsDirty)
+        && !(key === "billing_check" && payer !== recordedPayer)) {
       nav.next()
       return
     }
@@ -487,9 +558,34 @@ export default function CheckInDialog(props: {
           })
         }
         return
-      case "billing_check":
-        await run("kamra.checkin.confirm_billing", { payer })
+      case "billing_check": {
+        const roomLeft = Math.max(0, (flow.billing.stay_total || 0) - (flow.billing.advance_paid || 0))
+        const posting = payer === "Guest is paid here" && roomLeft > 0.009
+        if (posting) {
+          const mode = payMode || loc.payment_modes[0] || "Cash"
+          const problem = cardProblem(mode, card.network, card.last4)
+          if (problem) {
+            setError(t(problem))
+            return
+          }
+          if (pinStatus?.required) {
+            try {
+              await ensureUnlocked()
+            } catch (e) {
+              setError(serverError(e))
+              return
+            }
+          }
+          await run("kamra.checkin.confirm_billing", {
+            payer,
+            mode,
+            ...cardArgs(mode, card.network, card.last4),
+          })
+        } else {
+          await run("kamra.checkin.confirm_billing", { payer })
+        }
         return
+      }
       case "assign_room":
         await run("kamra.checkin.assign_checkin_room", { room: room || undefined })
         setChangeRoom(false)
@@ -542,6 +638,7 @@ export default function CheckInDialog(props: {
   }
 
   async function onSkip() {
+    if (nav.current === "guest_ids" && detailsDirty && !(await saveDetails())) return
     await run("kamra.checkin.skip_checkin_step", {
       step: nav.current,
       reason: "Backfill after check-in",
@@ -549,6 +646,7 @@ export default function CheckInDialog(props: {
   }
 
   async function confirm() {
+    if (detailsDirty && !(await saveDetails())) return
     setBusy(true)
     setError(null)
     try {
@@ -628,7 +726,7 @@ export default function CheckInDialog(props: {
   const isConfirm = nav.current === "confirm"
   const hardStep = step?.step_key === HARD_STEP
   const optional = !isConfirm && step && !hardStep && step.state !== "done"
-  const softPending = flow?.pending_backfill?.length ?? 0
+  const softPending = (flow?.pending_backfill ?? []).filter((p) => !EXPRESS_HIDE.has(p.step)).length
   const builtIn = step ? BUILT_IN[step.step_key] : undefined
   const instruction = step
     ? builtIn && step.instruction === builtIn.instruction
@@ -650,7 +748,12 @@ export default function CheckInDialog(props: {
                 {t("Close")}
               </Button>
               {!isConfirm && roomReady && (
-                <Button variant="ghost" disabled={busy} onClick={() => nav.goTo("confirm")}>
+                <Button variant="ghost" disabled={busy} onClick={() => {
+                  void (async () => {
+                    if (detailsDirty && !(await saveDetails())) return
+                    nav.goTo("confirm")
+                  })()
+                }}>
                   {t("Skip to check-in")}
                 </Button>
               )}
@@ -678,7 +781,7 @@ export default function CheckInDialog(props: {
                   : flow?.room.room_number
                     ? t("Check in to room {room}", { room: flow.room.room_number })
                     : t("Check in")
-                : nav.current === "security_deposit" && flow && !flow.deposit.satisfied && step?.state !== "done"
+                : nav.current === "billing_check" && flow?.deposit.applies && !flow.deposit.satisfied && step?.state !== "done"
                   ? t("Continue without deposit")
                   : step?.state === "done"
                     ? t("Continue")
@@ -745,7 +848,6 @@ export default function CheckInDialog(props: {
                 </div>
               )}
               <dl className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-white px-4">
-                <Row label={t("Name")} value={flow.guest.full_name} strong />
                 <Row
                   label={t("ID")}
                   value={
@@ -845,7 +947,11 @@ export default function CheckInDialog(props: {
                 key={flow.ids.occupants.map((o) => o.row).join(",")}
                 reservation={r.name}
                 guest={flow.guest.name}
-                guestName={flow.guest.full_name}
+                guestName={details.full_name}
+                onGuestName={(full_name) => {
+                  setDetails((d) => ({ ...d, full_name }))
+                  setDetailsDirty(true)
+                }}
                 guestHasPhoto={flow.guest.has_photo}
                 adults={flow.reservation.adults}
                 children={flow.reservation.children}
@@ -855,6 +961,7 @@ export default function CheckInDialog(props: {
                 onMainRead={(read) => {
                   setDetails((d) => ({
                     ...d,
+                    full_name: read.full_name || d.full_name,
                     id_type: read.id_type || d.id_type,
                     id_number: read.id_number || d.id_number,
                     nationality: read.nationality ?? d.nationality,
@@ -875,13 +982,17 @@ export default function CheckInDialog(props: {
             <div className="space-y-4">
               <div className="grid gap-2">
                 {flow.billing.options
-                  .filter((p) =>
-                    p === "Guest" ||
-                    (p === "Company" && flow.billing.company) ||
-                    (p === "Group" && flow.billing.group_booking) ||
-                    (p.startsWith("OTA") && (flow.billing.source === "OTA" || flow.billing.ota_ref)),
-                  )
-                  .map((p) => (
+                  .filter((p) => {
+                    const ota = flow.billing.source === "OTA" || !!flow.billing.ota_ref
+                    return p === "Guest" ||
+                      p === "Guest is paid here" ||
+                      (p === "Company" && flow.billing.company) ||
+                      (p === "Group" && flow.billing.group_booking) ||
+                      (p.startsWith("OTA") && ota)
+                  })
+                  .map((p) => {
+                    const ota = flow.billing.source === "OTA" || !!flow.billing.ota_ref
+                    return (
                     <Choice
                       key={p}
                       selected={payer === p}
@@ -892,12 +1003,13 @@ export default function CheckInDialog(props: {
                           ? flow.billing.company_name ?? undefined
                           : p === "Group"
                             ? flow.billing.group_name ?? undefined
-                            : p.startsWith("OTA")
+                            : p.startsWith("OTA") || (p === "Guest is paid here" && ota)
                               ? [flow.billing.channel, flow.billing.ota_ref].filter(Boolean).join(" · ") || undefined
                               : undefined)
                       }
                     />
-                  ))}
+                    )
+                  })}
               </div>
               <dl className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-white px-4">
                 <Row label={t("Stay total")} value={fmtMoney(flow.billing.stay_total)} />
@@ -924,6 +1036,47 @@ export default function CheckInDialog(props: {
                 <p className="text-sm text-zinc-600">
                   {t("Do not take money for the room. Extras are paid by the guest.")}
                 </p>
+              )}
+              {payer === "Guest is paid here" && (
+                <GuestPaidHere
+                  roomLeft={Math.max(0, (flow.billing.stay_total || 0) - (flow.billing.advance_paid || 0))}
+                  modes={loc.payment_modes}
+                  mode={payMode || loc.payment_modes[0] || "Cash"}
+                  onMode={setPayMode}
+                  card={card}
+                  onCard={setCard}
+                  till={flow.till}
+                  onTillOpened={load}
+                />
+              )}
+              {(flow.deposit.applies || flow.deposit.security.status !== "None" || flow.deposit.advance.can_take || flow.deposit.advance_due > 0 || flow.deposit.advance.paid > 0) && (
+                <div className="space-y-3">
+                  <h4 className="text-sm font-semibold text-zinc-800">{t("Deposit and advance")}</h4>
+                  {!flow.deposit.satisfied && flow.deposit.applies && (
+                    <TillCard till={flow.till} onOpened={load} purpose={t("to take the deposit")} />
+                  )}
+                  {flow.deposit.security.status !== "None" && (
+                    <SecurityDepositPanel
+                      reservation={r.name}
+                      deposit={flow.deposit.security}
+                      canStart
+                      onChanged={load}
+                    />
+                  )}
+                  {(flow.deposit.advance_due > 0 || flow.deposit.advance.paid > 0 || flow.deposit.advance.can_take) && (
+                    <DepositPanel
+                      reservation={r.name}
+                      deposit={flow.deposit.advance}
+                      guestPhone={flow.guest.phone}
+                      onChanged={() => load()}
+                    />
+                  )}
+                  {flow.deposit.applies && !flow.deposit.satisfied && (
+                    <p className="text-sm font-medium text-rose-700">
+                      {t("Take the security deposit or waive it with a reason to continue.")}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -1201,7 +1354,7 @@ export default function CheckInDialog(props: {
               )}
               <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-white">
                 {flow.steps
-                  .filter((s) => s.relevant && (!EXPRESS_HIDE.has(s.step_key) || s.state === "done"))
+                  .filter((s) => s.relevant && s.step_key !== "security_deposit" && (!EXPRESS_HIDE.has(s.step_key) || s.state === "done"))
                   .map((s) => {
                     const hardMissing = flow.missing_required.includes(s.step_key)
                     const soft = (flow.pending_backfill ?? []).some((p) => p.step === s.step_key)

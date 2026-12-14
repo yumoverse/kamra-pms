@@ -45,18 +45,42 @@ def deposit_offsets_balance(property: str | None) -> bool:
 	return bool(get_setting(property, "deposit_offsets_balance", 1))
 
 
+def is_deposit_refund(payment) -> bool:
+	"""A refund of the security deposit, not of the room bill.
+
+	Giving the hold back must not create a balance due when the deposit
+	does not reduce the folio balance."""
+	if (payment.get("payment_kind") or "") != "Refund":
+		return False
+	from kamra.deposit import REFUND_REASON
+	return (payment.get("reference") or "").startswith(REFUND_REASON)
+
+
+def payment_settles_bill(payment) -> bool:
+	"""True when this row pays or refunds the bill itself."""
+	kind = payment.get("payment_kind") or "Payment"
+	if kind == "Security Deposit":
+		return False
+	return not is_deposit_refund(payment)
+
+
 def folio_deposit_held(folio) -> float:
-	"""Security deposits still sitting on the folio as positive payments."""
-	return float(sum(
-		flt(p.amount) for p in (folio.payments or [])
-		if (p.payment_kind or "Payment") == "Security Deposit" and flt(p.amount) > 0))
+	"""Security deposit still held: collected, minus what was given back."""
+	held = 0.0
+	for p in folio.payments or []:
+		kind = p.payment_kind or "Payment"
+		if kind == "Security Deposit" and flt(p.amount) > 0:
+			held += flt(p.amount)
+		elif is_deposit_refund(p):
+			held += flt(p.amount)
+	return float(held)
 
 
 def folio_paid_on_bill(folio) -> float:
-	"""Payments that settle the bill (everything except security deposits)."""
+	"""Payments that settle the bill (not the security-deposit hold)."""
 	return float(sum(
 		flt(p.amount) for p in (folio.payments or [])
-		if (p.payment_kind or "Payment") != "Security Deposit"))
+		if payment_settles_bill(p)))
 
 
 def _recalculate(folio):
@@ -73,7 +97,7 @@ def _recalculate(folio):
 	for p in folio.payments or []:
 		amount = Decimal(str(p.amount or 0))
 		paid_all += amount
-		if (p.payment_kind or "Payment") != "Security Deposit":
+		if payment_settles_bill(p):
 			paid_bill += amount
 	total = charges + tax
 	folio.charges_total = float(charges)
@@ -745,9 +769,12 @@ def carried_forward_until(reservation_name: str):
 	return getdate(cutoff) if cutoff else None
 
 
-def post_remaining_nights(reservation) -> int:
-	"""At checkout: make sure every night of the stay is on its folio(s) -
-	from go-live on, for a stay carried forward from the old system."""
+def post_remaining_nights(reservation, through=None) -> int:
+	"""Post every night of the stay that is not on its folio yet, from
+	go-live on for a stay carried forward from the old system.
+
+	`through` is an exclusive end, same as the departure date. Check-out
+	passes today so a night that has not started is left off the bill."""
 	open_folio(reservation)  # guest folio always exists after checkout
 	folios: dict = {}
 	posted = 0
@@ -758,12 +785,26 @@ def post_remaining_nights(reservation) -> int:
 	end = getdate(reservation.check_out_date)
 	if getattr(reservation, "is_day_use", 0) and end == date:
 		end = getdate(add_days(date, 1))  # day-use bills its one date
+	elif through is not None:
+		end = min(end, getdate(through))
 	while date < end:
 		if post_room_night(reservation, date, folios):
 			posted += 1
 		date = getdate(add_days(date, 1))
 	save_folios(folios)
 	return posted
+
+
+def post_checkout_nights(reservation) -> int:
+	"""Nights check-out may add so the screen and the folio stay one bill.
+
+	A night before today that night audit missed is posted: the guest slept
+	it. Today and every later night are not: they are not on the folio, and
+	the desk collects what the folio shows. An early-departure charge is
+	posted only when the stay is shortened. Day-use still bills its date."""
+	if getattr(reservation, "is_day_use", 0):
+		return post_remaining_nights(reservation)
+	return post_remaining_nights(reservation, through=nowdate())
 
 
 def split_folio(reservation: str, folio_type: str = "Extra") -> str:

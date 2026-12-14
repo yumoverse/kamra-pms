@@ -252,8 +252,9 @@ MODULES: tuple[Module, ...] = (
 			        "A blocking check stops a manual run until it is resolved or a supervisor "
 			        "acknowledges it with a reason; a warning is listed in the audit pack only.", (
 				S("na_block_open_tills", "Open tills block the audit", "check", 1,
-				  hint="Cashier sessions not yet closed (cash counted) for the business date. "
-				       "Off: listed as a warning."),
+				  hint="The day's till is still open. Closing the date renews it: "
+				       "expected cash becomes the next opening float. On: a manual "
+				       "run waits until that is acknowledged. Off: listed as a warning."),
 				S("na_block_open_pos", "Open restaurant bills block the audit", "check", 1,
 				  hint="POS bills still open, or served and neither paid nor posted to a room. "
 				       "Off: listed as a warning."),
@@ -505,9 +506,10 @@ MODULES: tuple[Module, ...] = (
 			)),
 			Section("cashier", "Cashier controls", "", (
 				S("use_cashier_tills", "Take money through cashier tills", "check", 1,
-				  hint="On: staff open their till (with an opening float) before taking or giving back "
-				       "money, and close it with a cash count. Off, for a small place with no cash drawer: "
-				       "payments and refunds are recorded without a till."),
+				  hint="On: the till is opened once each business day. Every user posts to that "
+				       "same drawer, and when the day closes the expected cash becomes the next "
+				       "opening float. Off, for a small place with no cash drawer: payments and "
+				       "refunds are recorded without a till."),
 				S("require_cashier_pin", "Require cashier PIN on money actions", "check", 0, P,
 				  hint="Payments, invoices, allowances and settlements re-confirm who is acting. Agents are exempt."),
 				S("pin_max_attempts", "Lock a PIN after", "number", 5, min=3, max=10, unit="wrong tries"),

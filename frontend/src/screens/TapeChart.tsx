@@ -17,6 +17,7 @@ import { useT, t as translate, uiDateLocale } from "../lib/i18n"
 import CheckOutDialog from "../components/CheckOutDialog"
 import CheckInDialog from "../components/CheckInDialog"
 import RoomChangeDialog from "../components/RoomChangeDialog"
+import StayNotePopup from "../components/StayNotePopup"
 
 
 /** The tape chart: rooms × dates, bookings as bars. Click a bar to open the
@@ -40,6 +41,7 @@ interface TapeBooking {
   group_booking?: string | null
   planned_check_in_time?: string | null
   planned_check_out_time?: string | null
+  special_requests?: string | null
 }
 
 /** "14:30:00" → "14:30" for display. */
@@ -182,6 +184,7 @@ export default function TapeChart() {
   const [start, setStart] = useState(todayIso())
   const [data, setData] = useState<TapeData | null>(null)
   const [sel, setSel] = useState<TapeBooking | null>(null)
+  const [noteOpen, setNoteOpen] = useState(false)
   const [checkingOut, setCheckingOut] = useState<string | null>(null)
   const [checkingIn, setCheckingIn] = useState<string | null>(null)
   // the room move dialog (price preview + reason), from the panel or a drop
@@ -266,6 +269,7 @@ export default function TapeChart() {
   /** Open the stay panel. `dates` pre-fills Change dates (a dragged bar). */
   function openBooking(b: TapeBooking, dates?: { check_in: string; check_out: string }) {
     setSel(b)
+    setNoteOpen(!!(b.special_requests || "").trim())
     setError(null)
     setDatePreview(null)
     setDatesOpen(!!dates)
@@ -827,11 +831,20 @@ export default function TapeChart() {
           }}
         />
       )}
+      {sel && noteOpen && (sel.special_requests || "").trim() && (
+        <StayNotePopup
+          note={(sel.special_requests || "").trim()}
+          onClose={() => setNoteOpen(false)}
+        />
+      )}
       {sel && (
         <Sheet
           title={translate(sel.guest_name)}
           description={(`${sel.name} · ${t(sel.status)}`)}
-          onClose={() => setSel(null)}
+          onClose={() => {
+            setNoteOpen(false)
+            setSel(null)
+          }}
           footer={
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Link to={`/reservations?q=${encodeURIComponent(sel.name)}`}

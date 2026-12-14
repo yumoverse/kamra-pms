@@ -114,7 +114,12 @@ move when you later change the room type's base price, so a stay booked
 while the rate was 250,000 keeps 250,000 on every night until you edit
 it. Open the reservation and change **Price each night** on the Room
 card. Hostelworld's commission is a separate amount: it is not taken off
-the room price. Set the default under **Revenue → Travel Agents**
+the room price. When you key the booking in, enter what the guest paid
+on Hostelworld and what the hostel receives. Kamra bills the stay at
+the guest's payment and records the difference as Hostelworld's
+commission. Example: the guest paid 324,000 and the hostel receives
+226,800, so Hostelworld keeps 97,200. Leave **Hostel receives** blank
+to use the default under **Revenue → Travel Agents**
 (type **OTA**, name **Hostelworld**, commission 15). **Revenue Reports
 → Contribution analysis** shows it. To change what Hostelworld is
 offered on future dates, set the room type's base price or an
@@ -127,13 +132,19 @@ and set **Booked via** to the site: Booking.com, Agoda, Airbnb,
 Expedia, Hostelworld, MakeMyTrip, Goibibo, or **Other site** for any other. Then
 enter:
 
-- **OTA booking ref** - the reference in the email. Kamra refuses the
-  same reference twice, so one email cannot be booked twice.
+- **OTA booking ref** - the reference in the email. Required for
+  Booking.com and Hostelworld (a booking without that number is
+  refused). Kamra refuses the same reference twice, so one email
+  cannot be booked twice.
 - **Sold for (incl. tax)** - the total the OTA charged. The stay is
   billed at that price, split across the nights, not at your rate card.
-  Leave it empty to bill the rate card.
+  Leave it empty to bill the rate card. For Hostelworld this field is
+  **Guest paid on Hostelworld**.
 - **Commission %** - what the site keeps. It is prefilled from the
-  site's default and you can change it per booking.
+  site's default and you can change it per booking. Hostelworld asks
+  for **Hostel receives** instead: what the property keeps from that
+  guest payment. Hostelworld's commission is the difference, not a
+  percent of the pre-tax rate.
 
 **Several rooms in one OTA booking:** add the rooms as usual. All of
 them share the one OTA booking ref, and the sold total is split across

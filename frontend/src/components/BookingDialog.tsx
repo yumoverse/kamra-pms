@@ -67,16 +67,30 @@ const inputCls =
   "focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
 
 
-function Field(props: { label: string; children: React.ReactNode }) {
+function Field(props: { label: string; required?: boolean; children: React.ReactNode }) {
   useUILanguage()
   return (
     <label className="block">
       <span className="mb-1.5 block text-sm font-medium text-zinc-600">
         {translate(props.label)}
+        {props.required ? <span className="text-rose-600"> *</span> : null}
       </span>
       {props.children}
     </label>
   )
+}
+
+/** Same aliases as channel_manager.canonical_channel for these two sites. */
+const OTA_NUMBER_REQUIRED = new Set([
+  "booking",
+  "bookingcom",
+  "hostelworld",
+  "hostelworldcom",
+  "hw",
+])
+
+function needsOtaNumber(site: string): boolean {
+  return OTA_NUMBER_REQUIRED.has(site.replace(/[^a-z0-9]/g, "").toLowerCase())
 }
 
 
@@ -160,7 +174,7 @@ export function BookingDialog(props: {
     room_type: props.initial.room_type ?? "",
     check_in_date: props.initial.date ?? todayLocal(),
     nights: props.initial.stays ?? 1,
-    adults: props.initial.adults ?? 2,
+    adults: props.initial.adults ?? 1,
     children: props.initial.children ?? 0,
     meal_plan: "",
     // "" = no plan picked: the company's negotiated plan applies, if any
@@ -181,16 +195,29 @@ export function BookingDialog(props: {
   // Booked via an OTA (keyed from its email): the site, its reference and
   // the price it charged (all rooms) and its commission %, prefilled from
   // the site's default. "" = direct, "other" = a site typed by hand.
-  const [via, setVia] = useState({ site: "", other: "", ref: "", total: "", pct: "" })
+  // Hostelworld is two amounts: what the guest paid, and what the hostel
+  // receives. The channel keeps the difference.
+  const [via, setVia] = useState({ site: "", other: "", ref: "", total: "", pct: "", net: "" })
   const viaName = via.site === "other" ? via.other.trim() : via.site
+  const otaNumberRequired = needsOtaNumber(viaName)
   const otaTotal = viaName ? Number(via.total) || 0 : 0
+  const hostelworld = viaName.replace(/[^a-z0-9]/g, "").toLowerCase() === "hostelworld"
+  const hostelNetRaw = via.net.trim()
+  const hostelNet = Number(hostelNetRaw)
+  const hostelSplit =
+    hostelworld && hostelNetRaw !== "" && otaTotal > 0 && hostelNet >= 0 && hostelNet <= otaTotal + 0.001
+      ? Math.round((otaTotal - hostelNet) * 100) / 100
+      : undefined
   const viaArgs = viaName
     ? {
         booked_via: viaName,
         ota_ref: via.ref.trim() || undefined,
         ota_total: otaTotal || undefined,
-        // blank = the site's default
-        ota_commission_pct: via.pct.trim() === "" ? undefined : Number(via.pct) || 0,
+        // Hostelworld sends the currency the channel keeps. Other sites
+        // send a percent; blank = the site's default.
+        ota_commission_pct:
+          hostelworld || via.pct.trim() === "" ? undefined : Number(via.pct) || 0,
+        ...(hostelSplit !== undefined ? { ota_commission_amount: hostelSplit } : {}),
       }
     : {}
   const [onBehalf, setOnBehalf] = useState(false)
@@ -416,8 +443,8 @@ export function BookingDialog(props: {
       : shiftDate(form.check_in_date, Math.max(1, form.nights))
 
   // Nights the desk priced by hand (date -> price, in the basis the rates
-  // screen shows). Only a Revenue Manager / Hotel Admin may; an OTA total
-  // already sets the price, and a day-use stay is priced by its slot.
+  // screen shows). Any staff role may; an OTA total already sets the price,
+  // and a day-use stay is priced by its slot.
   const [nightPrices, setNightPrices] = useState<Record<string, number>>({})
   const canSetPrice = !!options?.can_set_rate && otaTotal <= 0 && !dayUse
   const stayNights = badDate || dayUse
@@ -621,7 +648,34 @@ export function BookingDialog(props: {
     return (e as Error).message
   }
 
+  function otaNumberError(): string | null {
+    if (otaNumberRequired && !via.ref.trim())
+      return translate("Enter the OTA booking number for {channel}.", { channel: viaName })
+    return null
+  }
+
+  function hostelworldSplitError(): string | null {
+    if (!hostelworld || hostelNetRaw === "") return null
+    if (!via.total.trim() || !(otaTotal > 0))
+      return translate("Enter what the guest paid on Hostelworld.")
+    if (Number.isNaN(hostelNet) || hostelNet < 0)
+      return translate("Enter what the hostel receives.")
+    if (hostelNet > otaTotal + 0.001)
+      return translate("The hostel cannot receive more than the guest paid.")
+    return null
+  }
+
   async function submit(waitlist = false) {
+    const numberErr = otaNumberError()
+    if (numberErr) {
+      setError(numberErr)
+      return
+    }
+    const splitErr = hostelworldSplitError()
+    if (splitErr) {
+      setError(splitErr)
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -644,6 +698,7 @@ export function BookingDialog(props: {
           pets: form.pets || undefined,
           company: form.company || undefined,
           waitlist: 1,
+          ...viaArgs,
           ...nightPricesParam,
           ...slotArgs,
           blacklist_override_reason: blacklistOverride,
@@ -793,6 +848,16 @@ export function BookingDialog(props: {
   )
 
   async function submitWalkIn() {
+    const numberErr = otaNumberError()
+    if (numberErr) {
+      setError(numberErr)
+      return
+    }
+    const splitErr = hostelworldSplitError()
+    if (splitErr) {
+      setError(splitErr)
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -1997,7 +2062,7 @@ export function BookingDialog(props: {
                       ...rs,
                       {
                         room_type: form.room_type,
-                        adults: 2,
+                        adults: 1,
                         children: 0,
                         meal_plan: form.meal_plan,
                         guest_name: "",
@@ -2053,36 +2118,62 @@ export function BookingDialog(props: {
                   )}
                   {via.site && (
                     <>
-                      <Field label={translate("OTA booking ref")}>
+                      <Field label={translate("OTA booking ref")} required={otaNumberRequired}>
                         <input
                           className={inputCls}
+                          required={otaNumberRequired}
+                          aria-required={otaNumberRequired || undefined}
                           value={via.ref}
                           onChange={(e) => setVia({ ...via, ref: e.target.value })}
                         />
                       </Field>
                       <Field
                         label={
-                          moreRooms.length > 0
-                            ? translate("Sold for, all rooms (incl. tax)")
-                            : translate("Sold for (incl. tax)")
+                          hostelworld
+                            ? moreRooms.length > 0
+                              ? translate("Guest paid on Hostelworld, all rooms")
+                              : translate("Guest paid on Hostelworld")
+                            : moreRooms.length > 0
+                              ? translate("Sold for, all rooms (incl. tax)")
+                              : translate("Sold for (incl. tax)")
                         }
                       >
                         <input
                           className={inputCls}
                           inputMode="decimal"
-                          placeholder={translate("Rate card price")}
+                          placeholder={hostelworld ? undefined : translate("Rate card price")}
                           value={via.total}
                           onChange={(e) => setVia({ ...via, total: e.target.value })}
                         />
                       </Field>
-                      <Field label={translate("Commission %")}>
-                        <input
-                          className={inputCls}
-                          inputMode="decimal"
-                          value={via.pct}
-                          onChange={(e) => setVia({ ...via, pct: e.target.value })}
-                        />
-                      </Field>
+                      {hostelworld ? (
+                        <Field label={translate("Hostel receives")}>
+                          <input
+                            className={inputCls}
+                            inputMode="decimal"
+                            value={via.net}
+                            onChange={(e) => setVia({ ...via, net: e.target.value })}
+                          />
+                        </Field>
+                      ) : (
+                        <Field label={translate("Commission %")}>
+                          <input
+                            className={inputCls}
+                            inputMode="decimal"
+                            value={via.pct}
+                            onChange={(e) => setVia({ ...via, pct: e.target.value })}
+                          />
+                        </Field>
+                      )}
+                      {hostelworld && (
+                        <p className="text-xs text-zinc-500 sm:col-span-3">
+                          {hostelSplit !== undefined
+                            ? translate("Hostelworld keeps {amount}. The room is billed at what the guest paid; this commission stays separate.", {
+                                amount: `${cur()}${inr(hostelSplit)}`,
+                              })
+                            : translate("Enter what the guest paid and what the hostel receives. Hostelworld keeps the difference.")}
+                        </p>
+                      )}
                     </>
                   )}
                 </div>
@@ -2519,6 +2610,14 @@ export function BookingDialog(props: {
                       {otaTotal > 0 && (
                         <p className="mt-1 text-xs font-medium text-indigo-600">
                           {t("Billed at the price {site} sold it for", { site: viaName })}
+                        </p>
+                      )}
+                      {hostelSplit !== undefined && (
+                        <p className="mt-1 text-xs font-medium text-indigo-600">
+                          {t("Hostel receives {net}. Hostelworld keeps {cut}.", {
+                            net: `${cur()}${inr(hostelNet)}`,
+                            cut: `${cur()}${inr(hostelSplit)}`,
+                          })}
                         </p>
                       )}
                     </div>

@@ -11,12 +11,14 @@ them through the existing writers only (add_folio_payment,
 refund_security_deposit, refund_folio_payment, close_folio, the POS and
 laundry endpoints, add_folio_charge for a late check-out fee).
 
-checkout_context writes nothing. check_out posts any night not yet on the
-folio before judging the balance, so the context does the same inside a
-savepoint it always rolls back (as kamra.credit.checkout_credit_preview
-does), and drops the after-commit work (realtime pushes, queued jobs) and
-browser messages those rolled-back writes left, so opening the check-out
-sheet is safe to repeat and leaves no trace.
+checkout_context writes nothing. check_out posts a night the guest has
+already slept that is not on the folio yet, and the context does the same
+inside a savepoint it always rolls back (as
+kamra.credit.checkout_credit_preview does). Today and later nights are
+not added: the sheet shows the folio. The savepoint drops the after-commit
+work (realtime pushes, queued jobs) and browser messages those rolled-back
+writes left, so opening the check-out sheet is safe to repeat and leaves
+no trace.
 """
 
 from __future__ import annotations
@@ -363,9 +365,8 @@ def _checkout_context(reservation: str) -> dict:
 	notices: list[dict] = []
 	groups: dict[str, dict] = {}
 
-	# What is already on the folio today (before the remaining-nights
-	# preview). Front desk often sees ~4k on Folio View vs ~7k here - the
-	# gap is usually an unposted room night that check-out will add.
+	# What is already on the folio (before a slept night the audit missed
+	# is previewed). Today and later nights are not part of this gap.
 	posted_charge_names: set[str] = set()
 	posted_charges = 0.0
 	for f0 in frappe.get_all(
@@ -393,10 +394,10 @@ def _checkout_context(reservation: str) -> dict:
 	with _NoTrace("kamra_checkout_ctx"):
 		nights_error = None
 		if in_house:
-			from kamra.folio import post_remaining_nights
+			from kamra.folio import post_checkout_nights
 			frappe.db.savepoint("kamra_checkout_nights")
 			try:
-				post_remaining_nights(res)
+				post_checkout_nights(res)
 			except frappe.QueryDeadlockError:
 				raise  # not the folio's fault: try the whole context again
 			except Exception as e:
@@ -580,7 +581,7 @@ def _checkout_context(reservation: str) -> dict:
 	if money_due and not till_open:
 		blockers.append({
 			"code": "till_closed", "step": "settle",
-			"message": _("Your till is closed. Open it here to take or give back "
+			"message": _("The till is closed. Open it here to take or give back "
 			             "money.") if till["can_open"] else
 			_("Taking or giving back money needs an open till, and your role can't "
 			  "open one. Ask {0} to settle the bill.").format(
@@ -636,9 +637,10 @@ def _checkout_context(reservation: str) -> dict:
 		flt(l["amount"]) + flt(l["gst_amount"]) for l in will_post_lines), 2)
 	pending_not_on_folio = round(sum(
 		flt(b["amount"]) for b in pending if b.get("billable")), 2)
-	# Plain split for the desk: Folio View shows on_folio_now; this sheet
-	# shows at_checkout (after remaining nights). Pending restaurant /
-	# laundry is separate until posted or settled at the outlet.
+	# Plain split for the desk: on_folio_now is the folio; at_checkout
+	# adds only a night already slept that is not on the bill yet.
+	# Pending restaurant / laundry is separate until posted or settled
+	# at the outlet.
 	bill_split = {
 		"on_folio_now": posted_charges,
 		"at_checkout": checkout_charges,

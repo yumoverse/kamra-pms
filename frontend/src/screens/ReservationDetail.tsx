@@ -11,6 +11,7 @@ import {
   LogOut,
   ShieldCheck,
   Star,
+  Trash2,
   TriangleAlert,
   User,
   UserX,
@@ -20,6 +21,7 @@ import {
   acceptBookingRequest,
   amendStayConfirmed,
   call,
+  deleteReservation,
   declineBookingRequest,
   idDocumentImage,
   promoteWaitlist,
@@ -30,6 +32,7 @@ import {
   type ReservationDetail as Detail,
 } from "../lib/api"
 import { useAuth } from "../lib/auth"
+import { STAY_EDIT_ROLES } from "../lib/can"
 import { IdDocumentField } from "../components/IdDocumentField"
 import { serverError, updateResource, type Row } from "../lib/resource"
 import { Badge } from "../components/ui/badge"
@@ -45,6 +48,7 @@ import RoomChangeDialog from "../components/RoomChangeDialog"
 import CheckOutDialog from "../components/CheckOutDialog"
 import CheckInDialog from "../components/CheckInDialog"
 import StayInstructions from "../components/StayInstructions"
+import StayNotePopup from "../components/StayNotePopup"
 import { cur, moneyDigits, moneyLocale } from "../lib/money"
 import { maxPriceDigits, parsePrice } from "../lib/nightPrices"
 import { t as translate, useUILanguage } from "../lib/i18n"
@@ -78,6 +82,76 @@ function Card(props: {
         {props.action}
       </div>
       {props.children}
+    </div>
+  )
+}
+
+function GuestNameField(props: {
+  reservation: string
+  guest: string
+  stays: number
+  onSaved: () => void
+}) {
+  useUILanguage()
+  const { allowed } = useAuth()
+  const can = allowed("Reservation", "handle_stays", STAY_EDIT_ROLES)
+  const [name, setName] = useState(props.guest)
+  const [dirty, setDirty] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    if (!dirty) setName(props.guest)
+  }, [props.guest, dirty])
+  async function save() {
+    const next = name.trim()
+    if (next.length < 2) {
+      setErr(translate("Enter the guest's name."))
+      return
+    }
+    setBusy(true)
+    setErr(null)
+    try {
+      await call("kamra.api.rename_stay_guest", { reservation: props.reservation, full_name: next })
+      setDirty(false)
+      props.onSaved()
+    } catch (e) {
+      setErr(serverError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!can) {
+    return (
+      <div className="col-span-2">
+        <Field label="Name" value={props.guest} />
+      </div>
+    )
+  }
+  return (
+    <div className="col-span-2">
+      <label className="block">
+        <span className="text-xs text-zinc-400">{translate("Name")}</span>
+        <span className="mt-0.5 flex gap-2">
+          <input
+            className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+            value={name}
+            aria-label={translate("Guest name")}
+            onChange={(e) => {
+              setName(e.target.value)
+              setDirty(true)
+            }}
+          />
+          <Button type="button" disabled={busy || !dirty} onClick={() => void save()}>
+            {busy ? translate("Saving…") : translate("Save")}
+          </Button>
+        </span>
+      </label>
+      {props.stays > 1 && (
+        <p className="mt-1 text-xs text-zinc-400">
+          {translate("This guest has other stays. They take this name too.")}
+        </p>
+      )}
+      {err && <p className="mt-1 text-xs text-rose-700">{translate(err)}</p>}
     </div>
   )
 }
@@ -179,14 +253,12 @@ function IdentityCard({ d, reload }: { d: Detail; reload: () => void }) {
 
 const shownNight = (n: { rate: number; price?: number }) => n.price ?? n.rate
 
-/** Nightly room prices on a stay already booked. A Revenue Manager or Hotel
- *  Admin can change them; a night left blank on save keeps its price. */
+/** Nightly room prices on a stay already booked. Any staff role can change
+ *  them; a night left blank on save keeps its price. */
 function NightPricesEditor({ d, reload }: { d: Detail; reload: () => void }) {
   useUILanguage()
   const { allowed } = useAuth()
-  const can = allowed("Rate Plan", "set_rates", [
-    "Revenue Manager", "Hotel Admin", "System Manager", "Administrator",
-  ])
+  const can = allowed("Reservation", "edit_stay_price", STAY_EDIT_ROLES)
   const nights = d.night_rates ?? []
   const open = d.status === "Confirmed" || d.status === "Checked In" || d.status === "Requested"
   const signature = nights.map((n) => `${n.date}:${shownNight(n)}`).join("|")
@@ -345,6 +417,11 @@ export default function ReservationDetail({
   const [reverseKeys, setReverseKeys] = useState<string | null>(null)
   const [changingRoom, setChangingRoom] = useState(false)
   const [declineReason, setDeclineReason] = useState("")
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [noteDismissed, setNoteDismissed] = useState(false)
+  useEffect(() => {
+    setNoteDismissed(false)
+  }, [name])
 
   const refresh = useCallback(() => {
     reservationDetail(name)
@@ -426,6 +503,19 @@ export default function ReservationDetail({
     })
   }
 
+  async function eraseStay() {
+    setBusy(true)
+    setError(null)
+    try {
+      await deleteReservation(name)
+      onClose()
+      reload()
+    } catch (e) {
+      setError(serverError(e))
+      setBusy(false)
+    }
+  }
+
   async function act(fn: () => Promise<unknown>) {
     setBusy(true)
     setError(null)
@@ -449,10 +539,14 @@ export default function ReservationDetail({
 
   const datesChanged = ci !== d.check_in_date || co !== d.check_out_date
   const money = d.money
+  const stayNote = d.name === name ? (d.special_requests || "").trim() : ""
 
   return (
     <div className="space-y-4">
-            <LinkedRecords doctype="Reservation" name={String(row.name)} />
+      {stayNote && !noteDismissed && (
+        <StayNotePopup note={stayNote} onClose={() => setNoteDismissed(true)} />
+      )}
+      <LinkedRecords doctype="Reservation" name={String(row.name)} />
       {/* status + provenance */}
       <div className="flex flex-wrap items-center gap-2">
         <span
@@ -475,6 +569,11 @@ export default function ReservationDetail({
         )}
         {d.guest?.blacklisted === 1 && <Badge tone="rose">{translate("Blacklisted")}</Badge>}
       </div>
+
+      {d.guest && (
+        <GuestNameField reservation={d.name} guest={d.guest.full_name} stays={d.guest.stays}
+          onSaved={() => { refresh(); reload() }} />
+      )}
 
       {error && (
         <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
@@ -521,6 +620,15 @@ export default function ReservationDetail({
             </div>
           </div>
         </div>
+        {d.channel === "Hostelworld" && Number(d.commission_amount) > 0 && (
+          <p className="mt-3 text-xs text-zinc-500">
+            {translate("Guest paid {paid}. The hostel receives {net}. Hostelworld keeps {cut}.", {
+              paid: inr(d.amount_after_tax ?? 0),
+              net: inr((d.amount_after_tax ?? 0) - (d.commission_amount ?? 0)),
+              cut: inr(d.commission_amount ?? 0),
+            })}
+          </p>
+        )}
         {Number(money.refund_due ?? 0) > 0 && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{translate("Refund due: ")}<span className="font-semibold">{inr(money.refund_due ?? 0)}</span>{" "}{translate("- the advance taken at booking, with no folio or fee against it.")}</div>
         )}
@@ -918,7 +1026,29 @@ export default function ReservationDetail({
           className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-600 hover:border-brand-600 hover:text-brand-700"
         >
           <FileText className="size-4" />{translate(" Registration card")}</Link>
+        {d.actions.can_delete && !confirmingDelete && (
+          <Button
+            variant="outline"
+            className="text-rose-700"
+            disabled={busy}
+            onClick={() => setConfirmingDelete(true)}
+          >
+            <Trash2 className="size-4" />{translate("Delete reservation")}</Button>
+        )}
       </div>
+      {confirmingDelete && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+          <p>
+            {translate("This deletes the reservation and every charge, payment, folio and ledger entry posted on it. The room is released if the guest is still in house. This cannot be undone.")}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <Button className="bg-rose-700 hover:bg-rose-800" disabled={busy} onClick={eraseStay}>
+              <Trash2 className="size-4" />{translate("Delete reservation")}</Button>
+            <Button variant="outline" disabled={busy} onClick={() => setConfirmingDelete(false)}>
+              {translate("Keep reservation")}</Button>
+          </div>
+        </div>
+      )}
 
       {/* cancel flow (self-guards to Confirmed) */}
       {d.actions.can_cancel && (

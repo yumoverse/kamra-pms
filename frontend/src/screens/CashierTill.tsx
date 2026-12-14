@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import {
   ArrowDownToLine,
@@ -21,6 +21,7 @@ import {
   CardTitle,
 } from "../components/ui/card"
 import { moneyLocale, useLocale } from "../lib/money"
+import { suggestedOpeningTill } from "../lib/openingTill"
 import { useT, t as translate } from "../lib/i18n"
 
 
@@ -75,7 +76,8 @@ export default function CashierTill() {
   // the country's instant modes (system_upi bucket), "" where it has none
   const instant = useLocale().instant_payment_modes.join(" / ")
   const [session, setSession] = useState<Session | null>(null)
-  const [floatAmt, setFloatAmt] = useState("2000")
+  const [floatAmt, setFloatAmt] = useState("")
+  const floatSeeded = useRef(false)
   const [counted, setCounted] = useState("")
   // optional count by note and coin: denomination -> count
   const [notes, setNotes] = useState<Record<string, string>>({})
@@ -114,6 +116,15 @@ export default function CashierTill() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (floatSeeded.current) return
+    const pick = suggestedOpeningTill(terminals)
+    if (!pick) return
+    setTerminalSel(pick.name)
+    setFloatAmt(pick.default_float ? String(pick.default_float) : "")
+    floatSeeded.current = true
+  }, [terminals])
 
   const act = async (fn: () => Promise<void>) => {
     setBusy(true)
@@ -199,7 +210,7 @@ export default function CashierTill() {
             {t("Cashier")}
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
-            {t("My Till")}
+            {t("Till")}
           </h1>
           <p className="mt-1 text-sm text-zinc-500">
             {t("Business date")}{" "}
@@ -264,7 +275,7 @@ export default function CashierTill() {
         <p className="font-medium text-zinc-800">{t("How the till works")}</p>
         <p className="mt-1 leading-relaxed">
           {t(
-            "Open a session for your shift (that is the till). Guest payments and POS bills post here automatically while the till is open - take them on Front Desk or Restaurant, not on this page. Use Paid out and Cash drop for cash leaving the drawer, then count and close.",
+            "The till opens once each business day. Guest payments and POS bills post to that same drawer, whoever is at the desk — the morning float and everything taken or paid out during the day stay when the user changes. When the day closes, the till renews on its own and the expected cash becomes the next opening float.",
           )}
         </p>
       </div>
@@ -277,7 +288,7 @@ export default function CashierTill() {
 
       {(session?.open_tills?.length ?? 0) > 1 ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-zinc-500">{t("Your open tills")}</span>
+          <span className="text-zinc-500">{t("Open tills")}</span>
           {session!.open_tills!.map((x) => (
             <button
               key={x.name}
@@ -304,7 +315,7 @@ export default function CashierTill() {
             </CardTitle>
             <p className="text-sm font-normal text-zinc-500">
               {t(
-                "One open session per cashier per business date. Set the float in the drawer, then open.",
+                "Once for this business day. If the till is already open, you continue on it — the opening float does not change.",
               )}
             </p>
           </CardHeader>
@@ -455,6 +466,9 @@ export default function CashierTill() {
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <Wallet className="size-4" /> {t("Close till")}
                 </CardTitle>
+                <p className="text-sm font-normal text-zinc-500">
+                  {t("Handing the desk to someone else does not close the till. Count and close only when the cash leaves the drawer. The day close renews it at the expected cash.")}
+                </p>
               </CardHeader>
               <CardContent className="space-y-2">
                 <label className="block text-sm">

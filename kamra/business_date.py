@@ -47,6 +47,10 @@ def advance_business_date(property: str, from_date: str | None = None) -> str:
 	nxt = add_days(current, 1)
 	frappe.db.set_value("Property", property, "business_date", nxt,
 	                    update_modified=False)
+	# The drawer does not wait for each cashier to close. Expected cash
+	# becomes the next day's opening float.
+	from kamra.cashier import renew_open_tills
+	renew_open_tills(property, str(nxt))
 	return str(nxt)
 
 

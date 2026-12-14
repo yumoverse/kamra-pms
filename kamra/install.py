@@ -21,6 +21,8 @@ def after_install():
 	ensure_mcp_roles()
 	ensure_user_fields()
 	ensure_role_profiles()
+	ensure_username_login()
+	ensure_free_password_choice()
 
 
 def after_migrate():
@@ -34,6 +36,37 @@ def after_migrate():
 	ensure_user_fields()
 	sync_permission_types()
 	ensure_role_profiles()
+	ensure_username_login()
+	ensure_free_password_choice()
+
+
+def ensure_username_login():
+	"""Staff sign in with the username on their User, as well as their email.
+
+	Frappe only looks up ``User.username`` when this system setting is on.
+	New users already receive a username from their first name.
+	"""
+	from frappe.utils import cint
+
+	if cint(frappe.db.get_single_value("System Settings", "allow_login_using_user_name")):
+		return
+	frappe.db.set_single_value("System Settings", "allow_login_using_user_name", 1)
+	frappe.clear_cache(doctype="System Settings")
+
+
+def ensure_free_password_choice():
+	"""Staff choose their own password. No strength score, no weak-password warning.
+
+	Frappe's password policy both blocks the save and feeds the "Weak" meter
+	on the change-password screen. With it off, any password is accepted and
+	that meter stays blank.
+	"""
+	from frappe.utils import cint
+
+	if not cint(frappe.db.get_single_value("System Settings", "enable_password_policy")):
+		return
+	frappe.db.set_single_value("System Settings", "enable_password_policy", 0)
+	frappe.clear_cache(doctype="System Settings")
 
 
 def ensure_user_fields():

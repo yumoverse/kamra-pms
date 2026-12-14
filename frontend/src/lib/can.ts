@@ -7,6 +7,20 @@
 
 export type Can = Record<string, string[]> | null
 
+/** Staff roles that may change a stay's price and the guest's name when an older server does not send permission types. */
+export const STAY_EDIT_ROLES = [
+  "Front Desk",
+  "Finance",
+  "Revenue Manager",
+  "Night Auditor",
+  "Housekeeping",
+  "Housekeeping Supervisor",
+  "Hotel Admin",
+  "Kamra Agent",
+  "System Manager",
+  "Administrator",
+]
+
 export function hasPerm(
   can: Can,
   roles: string[],
