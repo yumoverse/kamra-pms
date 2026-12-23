@@ -12,9 +12,7 @@ import {
 import { amendStayPreview, call, type RepricePreview } from "../lib/api"
 import { serverError } from "../lib/resource"
 import { toFullPath } from "../lib/routing"
-import { fmtMoney, sellsAlcohol, useLocale } from "../lib/money"
-import { useCashierAuth } from "../lib/cashierAuth"
-import { cardArgs, cardProblem } from "../lib/cardNetwork"
+import { fmtMoney } from "../lib/money"
 import { useT, t as translateUI, useUILanguage } from "../lib/i18n"
 import { cn } from "../lib/utils"
 import { Button } from "./ui/button"
@@ -29,7 +27,6 @@ import DepositPanel, { type DepositState } from "./DepositPanel"
 import SecurityDepositPanel, { type SecurityDepositState } from "./SecurityDepositPanel"
 import RoomChangeDialog from "./RoomChangeDialog"
 import TillCard, { type TillState } from "./TillCard"
-import { CardNetworkPicker } from "./CardNetworkPicker"
 import {
   StepFlowFooter,
   StepFlowHeader,
@@ -188,7 +185,7 @@ const BUILT_IN: Record<string, { title: string; instruction: string }> = {
   billing_check: {
     title: translate("Who pays"),
     instruction:
-      translate("Confirm who pays for the room and the extras: the OTA, the guest, the company or the group."),
+      translate("Say whether the OTA has already collected the room, or the guest pays the hotel."),
   },
   assign_room: {
     title: translate("Room"),
@@ -223,11 +220,12 @@ const BUILT_IN: Record<string, { title: string; instruction: string }> = {
 
 const PAYER_LABEL: Record<string, string> = {
   "OTA prepaid": translate("OTA has paid the room"),
-  "OTA, guest pays here": translate("OTA booking, guest pays here"),
-  "Guest is paid here": translate("Guest is paid here"),
-  Guest: translate("Guest pays"),
-  Company: translate("Company pays"),
-  Group: translate("Group account pays"),
+  "Guest pays here": translate("Guest pays here"),
+}
+
+/** Older check-in records fold into the two choices this screen shows. */
+function deskPayer(payer: string | undefined): string {
+  return payer === "OTA prepaid" ? "OTA prepaid" : "Guest pays here"
 }
 
 /** Kept off the main stepper so check-in stays short (confirm / detail later).
@@ -260,59 +258,6 @@ const inputCls =
 
 const who = (u?: string | null) => (u ?? "").split("@")[0]
 const when = (d?: string | null) => (d ? d.replace("T", " ").slice(0, 16) : "")
-
-function GuestPaidHere(props: {
-  roomLeft: number
-  modes: string[]
-  mode: string
-  onMode: (mode: string) => void
-  card: { network?: string; last4?: string }
-  onCard: (card: { network?: string; last4?: string }) => void
-  till: TillState
-  onTillOpened: () => void
-}) {
-  const { t } = useT()
-  return (
-    <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4">
-      {props.roomLeft > 0.009 ? (
-        <>
-          <p className="text-sm text-zinc-700">
-            {t("The guest has paid the hotel. Continuing posts {amt} to the guest folio.", {
-              amt: fmtMoney(props.roomLeft),
-            })}
-          </p>
-          <TillCard till={props.till} onOpened={props.onTillOpened} purpose={t("to take the payment")} />
-          <div role="radiogroup" aria-label={t("How the guest paid")} className="flex flex-wrap gap-2">
-            {props.modes.map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={props.mode === m}
-                onClick={() => props.onMode(m)}
-                className={cn(
-                  "rounded-lg border px-3 py-1.5 text-sm font-medium",
-                  props.mode === m
-                    ? "border-brand-600 bg-brand-50 text-brand-800"
-                    : "border-zinc-200 bg-white text-zinc-600",
-                )}
-              >
-                {t(m)}
-              </button>
-            ))}
-          </div>
-          {/^card$/i.test(props.mode.trim()) && (
-            <CardNetworkPicker network={props.card.network} last4={props.card.last4} onChange={(patch) => props.onCard({ ...props.card, ...patch })} />
-          )}
-        </>
-      ) : (
-        <p className="text-sm text-emerald-800">
-          {t("The stay is already paid on the guest folio.")}
-        </p>
-      )}
-    </div>
-  )
-}
 
 function Choice(props: {
   selected: boolean
@@ -371,8 +316,6 @@ export default function CheckInDialog(props: {
   onClose: () => void
 }) {
   const { t } = useT()
-  const loc = useLocale()
-  const { ensureUnlocked, status: pinStatus } = useCashierAuth()
   const [flow, setFlow] = useState<Flow | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -387,8 +330,6 @@ export default function CheckInDialog(props: {
   // what an ID scan read beyond the form's fields; saved with the details
   const [scanned, setScanned] = useState<IdRead | null>(null)
   const [payer, setPayer] = useState("")
-  const [payMode, setPayMode] = useState("")
-  const [card, setCard] = useState<{ network?: string; last4?: string }>({})
   const [room, setRoom] = useState("")
   const [changeRoom, setChangeRoom] = useState(false)
   const [upgrade, setUpgrade] = useState(false)
@@ -424,7 +365,9 @@ export default function CheckInDialog(props: {
         id_type: f.guest.id_type ?? "",
         id_number: "",
       })
-      setPayer((f.records.billing_check as { payer?: string } | undefined)?.payer ?? f.billing.payer)
+      setPayer(deskPayer(
+        (f.records.billing_check as { payer?: string } | undefined)?.payer ?? f.billing.payer,
+      ))
       setKeyCount(f.keys.count || Math.max(1, Math.min(f.reservation.adults || 1, 4)))
       setKeyCards(f.keys.cards || "")
       setAllowCharges(f.records.room_charges ? f.room_charges.allowed : !f.room_charges.recommend_block)
@@ -540,9 +483,10 @@ export default function CheckInDialog(props: {
     const key = nav.current
     if (key === "confirm") return confirm()
     const s = flow.steps.find((x) => x.step_key === key)
-    const recordedPayer = (flow.records.billing_check as { payer?: string } | undefined)?.payer
+    const rawPayer = (flow.records.billing_check as { payer?: string } | undefined)?.payer
+    const recordedPayer = rawPayer ? deskPayer(rawPayer) : ""
     if (s?.state === "done" && !(key === "guest_ids" && detailsDirty)
-        && !(key === "billing_check" && payer !== recordedPayer)) {
+        && !(key === "billing_check" && (payer !== recordedPayer || rawPayer !== payer))) {
       nav.next()
       return
     }
@@ -558,34 +502,9 @@ export default function CheckInDialog(props: {
           })
         }
         return
-      case "billing_check": {
-        const roomLeft = Math.max(0, (flow.billing.stay_total || 0) - (flow.billing.advance_paid || 0))
-        const posting = payer === "Guest is paid here" && roomLeft > 0.009
-        if (posting) {
-          const mode = payMode || loc.payment_modes[0] || "Cash"
-          const problem = cardProblem(mode, card.network, card.last4)
-          if (problem) {
-            setError(t(problem))
-            return
-          }
-          if (pinStatus?.required) {
-            try {
-              await ensureUnlocked()
-            } catch (e) {
-              setError(serverError(e))
-              return
-            }
-          }
-          await run("kamra.checkin.confirm_billing", {
-            payer,
-            mode,
-            ...cardArgs(mode, card.network, card.last4),
-          })
-        } else {
-          await run("kamra.checkin.confirm_billing", { payer })
-        }
+      case "billing_check":
+        await run("kamra.checkin.confirm_billing", { payer: deskPayer(payer) })
         return
-      }
       case "assign_room":
         await run("kamra.checkin.assign_checkin_room", { room: room || undefined })
         setChangeRoom(false)
@@ -980,36 +899,20 @@ export default function CheckInDialog(props: {
 
           {nav.current === "billing_check" && (
             <div className="space-y-4">
-              <div className="grid gap-2">
-                {flow.billing.options
-                  .filter((p) => {
-                    const ota = flow.billing.source === "OTA" || !!flow.billing.ota_ref
-                    return p === "Guest" ||
-                      p === "Guest is paid here" ||
-                      (p === "Company" && flow.billing.company) ||
-                      (p === "Group" && flow.billing.group_booking) ||
-                      (p.startsWith("OTA") && ota)
-                  })
-                  .map((p) => {
-                    const ota = flow.billing.source === "OTA" || !!flow.billing.ota_ref
-                    return (
-                    <Choice
-                      key={p}
-                      selected={payer === p}
-                      onClick={() => setPayer(p)}
-                      title={t(PAYER_LABEL[p] ?? p)}
-                      hint={
-                        translateUI(p === "Company"
-                          ? flow.billing.company_name ?? undefined
-                          : p === "Group"
-                            ? flow.billing.group_name ?? undefined
-                            : p.startsWith("OTA") || (p === "Guest is paid here" && ota)
-                              ? [flow.billing.channel, flow.billing.ota_ref].filter(Boolean).join(" · ") || undefined
-                              : undefined)
-                      }
-                    />
-                    )
-                  })}
+              <div className="grid gap-2" role="radiogroup" aria-label={t("Who pays")}>
+                {(["OTA prepaid", "Guest pays here"] as const).map((p) => (
+                  <Choice
+                    key={p}
+                    selected={payer === p}
+                    onClick={() => setPayer(p)}
+                    title={t(PAYER_LABEL[p])}
+                    hint={
+                      p === "OTA prepaid"
+                        ? [flow.billing.channel, flow.billing.ota_ref].filter(Boolean).join(" · ") || undefined
+                        : undefined
+                    }
+                  />
+                ))}
               </div>
               <dl className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-white px-4">
                 <Row label={t("Stay total")} value={fmtMoney(flow.billing.stay_total)} />
@@ -1019,35 +922,15 @@ export default function CheckInDialog(props: {
                 )}
                 <Row label={t("Left to pay")} value={fmtMoney(flow.billing.balance_due)} strong />
               </dl>
-              {payer === "Company" && flow.billing.billing_rules.length > 0 && (
-                <div className="rounded-xl border border-zinc-200 bg-white p-4 text-sm">
-                  <p className="mb-1 font-semibold text-zinc-800">{t("What the company pays")}</p>
-                  <ul className="space-y-0.5 text-zinc-600">
-                    {flow.billing.billing_rules.map((b) => (
-                      <li key={b.charge_type}>
-                        {t(b.charge_type)}: {t(b.pay_by)}
-                      </li>
-                    ))}
-                  </ul>
-                  {sellsAlcohol() && <p className="mt-1 text-xs text-zinc-400">{t("Alcohol is always paid by the guest.")}</p>}
-                </div>
-              )}
               {payer === "OTA prepaid" && (
                 <p className="text-sm text-zinc-600">
                   {t("Do not take money for the room. Extras are paid by the guest.")}
                 </p>
               )}
-              {payer === "Guest is paid here" && (
-                <GuestPaidHere
-                  roomLeft={Math.max(0, (flow.billing.stay_total || 0) - (flow.billing.advance_paid || 0))}
-                  modes={loc.payment_modes}
-                  mode={payMode || loc.payment_modes[0] || "Cash"}
-                  onMode={setPayMode}
-                  card={card}
-                  onCard={setCard}
-                  till={flow.till}
-                  onTillOpened={load}
-                />
+              {payer === "Guest pays here" && (
+                <p className="text-sm text-zinc-600">
+                  {t("The guest pays the hotel. Room nights are billed on the folio as each night is posted.")}
+                </p>
               )}
               {(flow.deposit.applies || flow.deposit.security.status !== "None" || flow.deposit.advance.can_take || flow.deposit.advance_due > 0 || flow.deposit.advance.paid > 0) && (
                 <div className="space-y-3">

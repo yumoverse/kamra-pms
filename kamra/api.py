@@ -5053,7 +5053,7 @@ def walk_in(property: str, room_type: str, room: str, check_out_date: str,
 	from kamra.checkin import record_step
 	res_doc = frappe.get_doc("Reservation", reservation)
 	record_step(res_doc, "billing_check", "done", note="Walk-in",
-	            payer="Company" if company else "Guest")
+	            payer="Guest pays here")
 	if id_fields.get("id_number"):
 		record_step(res_doc, "guest_ids", "done", note="Walk-in ID")
 

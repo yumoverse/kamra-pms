@@ -145,7 +145,7 @@ CHECKIN_DEFAULT_STEPS = [
 		"step_key": "billing_check",
 		"step_type": "confirm",
 		"title": "Who pays",
-		"instruction": "Confirm who pays for the room and the extras: the OTA, the guest, the company or the group.",
+		"instruction": "Say whether the OTA has already collected the room, or the guest pays the hotel.",
 		"prompt_to_guest": "",
 		"is_blocking": 1,
 		"sequence": 20,
@@ -610,7 +610,9 @@ def evaluate_checkin_step(step: dict, context: dict) -> dict:
 		billing = context.get("billing") or {}
 		label = billing.get("payer_label") or ""
 		due = flt(billing.get("balance_due") or 0)
-		if label and due > 0.009:
+		if (billing.get("payer") or "") == "OTA prepaid":
+			tip = label or _("The OTA has collected the room. Extras are paid by the guest.")
+		elif label and due > 0.009:
 			tip = _("{0}. Still to pay: {1}.").format(label, format_money(symbol, due))
 		elif label:
 			tip = _("{0}. Nothing to pay now.").format(label)

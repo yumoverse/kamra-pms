@@ -9096,7 +9096,7 @@ def t351():
 	assert res.keys_issued_by == FD and res.key_count == 2 and res.keys_issued_at
 	recs = json.loads(res.checkin_steps)
 	assert recs["assign_room"]["by"] == FD and recs["keys"]["by"] == FD, recs
-	assert recs["billing_check"]["payer"] == "Guest"
+	assert recs["billing_check"]["payer"] == "Guest pays here"
 	logged = set(frappe.get_all("Agent Action Log", filters={
 		"reference_name": res.name, "actor": FD}, pluck="action_type"))
 	assert {"checkin_assign_room", "checkin_keys", "checkin_billing_check",

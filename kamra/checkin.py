@@ -34,10 +34,17 @@ DESK = ("Front Desk", "Night Auditor", "Kamra Agent")
 # confirmations only a person at the desk can give
 STAFF = ("Front Desk", "Night Auditor")
 
-PAYERS = (
-	"OTA prepaid", "OTA, guest pays here", "Guest is paid here",
-	"Guest", "Company", "Group",
-)
+# The desk only chooses who collected the room. Company and group routing
+# stay on the booking's billing rules; they are not a check-in choice.
+DESK_PAYERS = ("OTA prepaid", "Guest pays here")
+# Choices from before this screen was two options.
+_PAYER_ALIAS = {
+	"OTA, guest pays here": "Guest pays here",
+	"Guest is paid here": "Guest pays here",
+	"Guest": "Guest pays here",
+	"Company": "Guest pays here",
+	"Group": "Guest pays here",
+}
 
 # quick requests at check-in -> a service ticket each (subject, category, priority)
 # (label, team, priority, the charge type a price is billed as - None when
@@ -91,6 +98,10 @@ def checkin_steps(property: str) -> list[dict]:
 			continue
 		if s.get("step_key") in CHECKIN_ALWAYS_REQUIRED:
 			s["is_blocking"] = 1
+		if s.get("step_key") == "billing_check":
+			s["instruction"] = (
+				"Say whether the OTA has already collected the room, "
+				"or the guest pays the hotel.")
 		out.append(s)
 	out.sort(key=lambda s: int(s.get("sequence") or 0))
 	return out
@@ -209,44 +220,22 @@ def _billing(res) -> dict:
 	is_ota = res.source == "OTA" or bool(res.get("ota_ref"))
 	total = flt(res.amount_after_tax)
 	paid = flt(res.advance_paid)
-	guest_settled = total > 0.009 and paid + 0.009 >= total
-	if master:
-		payer = "Group"
-	elif res.get("company"):
-		payer = "Company"
-	elif is_ota:
-		# "paid here" means the room is already on the folio. "pays here"
-		# means the guest still owes the hotel.
-		if res.get("is_pay_at_hotel") and guest_settled:
-			payer = "Guest is paid here"
-		elif res.get("is_pay_at_hotel"):
-			payer = "OTA, guest pays here"
-		else:
-			payer = "OTA prepaid"
-	else:
-		payer = "Guest is paid here" if guest_settled else "Guest"
+	# OTA prepaid only when the booking says the channel collected the room.
+	# Every other stay, including pay-at-hotel OTA, is the guest's bill.
+	payer = "OTA prepaid" if is_ota and not res.get("is_pay_at_hotel") else "Guest pays here"
 	folio = frappe.db.get_value(
 		"Folio", {"reservation": res.name, "folio_type": "Guest"},
 		["name", "balance"], as_dict=True)
 	room_left = max(0.0, round(total - paid, 2))
-	if payer == "Guest is paid here":
-		balance = room_left
-	elif folio:
-		balance = flt(folio.balance)
-	elif payer == "OTA prepaid":
-		balance = 0.0
+	if payer == "OTA prepaid":
+		# the room is not owed here; extras already on the folio still are
+		balance = flt(folio.balance) if folio and flt(folio.balance) > 0.009 else 0.0
 	else:
 		balance = room_left
 	labels = {
 		"OTA prepaid": _("{0} has collected the room. Extras are paid by the guest.").format(
 			res.get("channel") or _("The OTA")),
-		"OTA, guest pays here": _("{0} booking. The guest pays the hotel.").format(
-			res.get("channel") or _("OTA")),
-		"Guest is paid here": _("The guest has paid the hotel. The payment is on the folio."),
-		"Guest": _("The guest pays."),
-		"Company": _("{0} pays as agreed; the rest is paid by the guest.").format(
-			company_name or _("The company")),
-		"Group": _("The group account {0} pays as agreed.").format(group_name or ""),
+		"Guest pays here": _("The guest pays the hotel."),
 	}
 	return {
 		"payer": payer,
@@ -259,7 +248,7 @@ def _billing(res) -> dict:
 		"group_booking": res.get("group_booking"), "group_name": group_name,
 		"group_master_folio": master,
 		"stay_total": total, "advance_paid": paid, "balance_due": balance,
-		"options": list(PAYERS),
+		"options": list(DESK_PAYERS),
 	}
 
 
@@ -697,46 +686,13 @@ def save_guest_details(reservation: str, phone: str | None = None,
 	return checkin_flow(reservation)
 
 
-def _ota_booking(res) -> bool:
-	return res.source == "OTA" or bool(res.get("ota_ref"))
-
-
-def _post_guest_paid_here(res, mode: str | None,
-                          card_network: str | None = None,
-                          card_last4: str | None = None) -> None:
-	"""The guest settled the room at the desk. Post what is still unpaid
-	onto the guest folio as an advance, so the stay shows the payment
-	before the nights are billed. A second confirm of the same balance
-	does not post again."""
-	# one payment at a time: the second confirm sees the first one's
-	# advance_paid and finds nothing left to post
-	frappe.db.get_value("Reservation", res.name, "name", for_update=True)
-	res.reload()
-	due = round(flt(res.amount_after_tax) - flt(res.advance_paid), 2)
-	if due <= 0.009:
-		return
-	mode = (mode or "").strip()
-	if not mode:
-		frappe.throw(_("Pick how the guest paid."))
-	from kamra.authz import require_cashier_pin
-	from kamra.cashier import require_open_session
-	require_cashier_pin(res.property)
-	require_open_session(res.property)
-	from kamra.api import add_folio_payment
-	from kamra.folio import open_folio
-	folio = open_folio(res)
-	# the amount is part of the key: a retry of this balance replays,
-	# a later top-up (the rate changed) posts the new remainder
-	key = f"checkin-guest-paid:{res.name}:{int(round(due * 100))}"
-	add_folio_payment(
-		folio, mode, due, reference=f"check-in:{res.name}", kind="Advance",
-		idempotency_key=key, card_network=card_network, card_last4=card_last4)
-	# due was read before this post. A replay (the folio already has the
-	# row, advance_paid does not) still needs the booking caught up.
-	# A repeat after both succeeded reloads due as 0 and never gets here.
-	frappe.db.set_value("Reservation", res.name, "advance_paid",
-	                    flt(res.advance_paid) + due, update_modified=False)
-	res.advance_paid = flt(res.advance_paid) + due
+def _desk_payer(payer: str) -> str:
+	"""The two choices the desk shows. Older names fold into them."""
+	payer = _PAYER_ALIAS.get((payer or "").strip(), (payer or "").strip())
+	if payer not in DESK_PAYERS:
+		frappe.throw(_("Pick who pays: {0}.").format(
+			", ".join(_(p) for p in DESK_PAYERS)))
+	return payer
 
 
 @frappe.whitelist(methods=["POST"])
@@ -745,27 +701,21 @@ def confirm_billing(reservation: str, payer: str, note: str | None = None,
                     mode: str | None = None,
                     card_network: str | None = None,
                     card_last4: str | None = None):
-	"""The desk confirms who pays (OTA, guest, company, group).
+	"""The desk says who collected the room: the OTA, or the guest at the hotel.
 
-	`Guest is paid here` means the guest already settled the room at the
-	hotel, on an OTA booking or a manual one. The unpaid room amount is
-	posted to the guest folio."""
+	This does not post the stay onto the folio. Room nights are billed by
+	night audit (or Advance bill). `mode` and the card fields are accepted
+	so an older client still calls through; they are not used."""
 	res = _res(reservation)
 	_open(res)
-	if payer not in PAYERS:
-		frappe.throw(_("Pick who pays: {0}.").format(", ".join(_(p) for p in PAYERS)))
-	if payer == "Company" and not res.get("company"):
-		frappe.throw(_("This booking has no company. Add the company to the booking first."))
-	if payer == "Group" and not res.get("group_booking"):
-		frappe.throw(_("This booking is not part of a group."))
-	if _ota_booking(res) and payer in (
-			"OTA prepaid", "OTA, guest pays here", "Guest is paid here"):
-		frappe.db.set_value(
-			"Reservation", res.name, "is_pay_at_hotel",
-			0 if payer == "OTA prepaid" else 1, update_modified=False)
-		res.is_pay_at_hotel = 0 if payer == "OTA prepaid" else 1
-	if payer == "Guest is paid here":
-		_post_guest_paid_here(res, mode, card_network, card_last4)
+	# kept on the signature for older clients; these choices do not take a payment
+	_ = (mode, card_network, card_last4)
+	payer = _desk_payer(payer)
+	pay_at_hotel = 0 if payer == "OTA prepaid" else 1
+	frappe.db.set_value(
+		"Reservation", res.name, "is_pay_at_hotel", pay_at_hotel,
+		update_modified=False)
+	res.is_pay_at_hotel = pay_at_hotel
 	record_step(res, "billing_check", "done", note=note, payer=payer)
 	return checkin_flow(reservation)
 

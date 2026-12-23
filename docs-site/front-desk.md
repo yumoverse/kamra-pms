@@ -124,7 +124,7 @@ registration card to print.
 | Step | What you do | Required by default |
 | --- | --- | --- |
 | **Guest and IDs** | Check the name and phone, then the ID for the guest and everyone staying. You get one card per person on the booking (adults plus children): take each person's **Photo**, an **ID picture**, and the ID details, or press **Scan ID** to fill them from a scanner. Every adult needs an ID; a child only where your country's register asks for it. If the guest checked in online you see **Done online**: check what they sent against the person. | Yes |
-| **Who pays** | Pick who pays: the OTA (already paid), the guest pays at the hotel, or **Guest is paid here** (OTA or a manual booking). That choice posts the unpaid room amount to the guest folio. The guest, the company, or the group are the other choices. Any security deposit and advance still owed are on this same screen, not a later step. | Yes |
+| **Who pays** | Two choices. **OTA has paid the room**: do not collect the room; extras are still the guest's. **Guest pays here**: the guest pays the hotel. This step does not post the stay total; room nights go on the folio as each night is posted (or with Advance bill). Any security deposit and advance still owed are on this same screen. | Yes |
 | **Room** | Keep the assigned room, or pick a free room of the booked type. Clean rooms come first. **Upgrade or another type** shows the new price before you confirm. | Always |
 | **Keys** | Note how many keys you gave and, if you like, the card numbers. | No |
 | **Wi-Fi and stay info** | Tell the guest the Wi-Fi, breakfast and check-out times. **Print** it or **Send on WhatsApp**. Shown once you fill in **Settings → Front Desk → Guest info at check-in**. | No |
